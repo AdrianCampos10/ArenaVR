@@ -74,7 +74,7 @@ module.exports = {
 
     function startWave() {
       wave++;
-      toSpawn = 4 + wave * 2 + n;
+      toSpawn = 4 + Math.min(wave, 12) * 2 + n; // tope para sesiones de 1 hora
       room.fx({ k: 'announce', text: `OLEADA ${wave}`, big: true, sfx: 'wave' });
       if (wave % 3 === 0) launchBomb();
     }
@@ -181,7 +181,7 @@ module.exports = {
           }
         }
         spawnAcc += dt;
-        const maxActive = 2 + n + Math.floor(wave / 3);
+        const maxActive = Math.min(8, 2 + n + Math.floor(wave / 3)); // máx. 8 a la vez (rendimiento Quest 2)
         if (toSpawn > 0 && spawnAcc > 1.1 && enemies.length < maxActive) {
           spawnAcc = 0;
           if (spawnEnemy(wave >= 2 && room.rand() < 0.2 + wave * 0.03 ? 'pesado' : 'soldado')) toSpawn--;

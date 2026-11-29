@@ -15,7 +15,11 @@ export class Engine {
     this.onShield = onShield;
     this.onPose = onPose;
     this.onCalibrated = onCalibrated;
-    this.settings = { vr: false, leftHanded: false, aimPitch: 0, ...safeJSON(localStorage.getItem(SET_KEY)) };
+    this.settings = { vr: false, leftHanded: false, aimPitch: 0, quality: 'auto', ...safeJSON(localStorage.getItem(SET_KEY)) };
+    // Perfil del visor: el Quest 2 tiene menos GPU (y passthrough en blanco y negro).
+    const ua = navigator.userAgent;
+    this.device = /Quest 3S/i.test(ua) ? 'Quest 3S' : /Quest 3/i.test(ua) ? 'Quest 3' : /Quest 2/i.test(ua) ? 'Quest 2' : /Quest Pro/i.test(ua) ? 'Quest Pro' : /Quest/i.test(ua) ? 'Quest' : 'PC';
+    this.lowSpec = this.settings.quality === 'low' || (this.settings.quality === 'auto' && (this.device === 'Quest 2' || this.device === 'Quest'));
     this.mode = null;
     this.fireCooldown = 0.3;
     this.canFire = true;
@@ -36,8 +40,9 @@ export class Engine {
     this.camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.03, 100);
     this.camera.position.set(0, 1.6, 0);
     this.scene.add(this.camera);
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#445', 1.6));
-    const sun = new THREE.DirectionalLight('#ffffff', 1.6);
+    this.hemi = new THREE.HemisphereLight('#ffffff', '#445', 1.6);
+    this.scene.add(this.hemi);
+    const sun = (this.sun = new THREE.DirectionalLight('#ffffff', 1.6));
     sun.position.set(2, 5, 3);
     this.scene.add(sun);
 
@@ -117,6 +122,8 @@ export class Engine {
     });
     this.passthrough = ar;
     this.renderer.xr.setFoveation(1);
+    // Quest 2: menos resolución interna para mantener 72 fps estables
+    this.renderer.xr.setFramebufferScaleFactor(this.lowSpec ? 0.8 : 1);
     await this.renderer.xr.setSession(session);
     this.mode = 'xr';
     this.setupControllers();

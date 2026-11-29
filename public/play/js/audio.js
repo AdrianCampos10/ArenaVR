@@ -170,6 +170,50 @@ export class Audio {
       case 'orb':
         this.osc('sine', 500, t, 0.3, 0.12, { to: 250 });
         break;
+      case 'gun': {
+        // disparo realista: chasquido + golpe grave + cola
+        this.noise(t, 0.09, 0.9, { freq: 6000, to: 900, type: 'bandpass', q: 0.6 });
+        this.noise(t, 0.35, 0.5, { freq: 1800, to: 120 });
+        this.osc('sine', 140, t, 0.18, 0.7, { to: 40 });
+        break;
+      }
+      case 'shotgun':
+        this.noise(t, 0.12, 1, { freq: 4000, to: 600, type: 'bandpass', q: 0.5 });
+        this.noise(t, 0.6, 0.7, { freq: 1200, to: 70 });
+        this.osc('sine', 90, t, 0.35, 0.9, { to: 30 });
+        this.noise(t + 0.35, 0.08, 0.2, { freq: 2500, type: 'highpass' });
+        this.noise(t + 0.48, 0.06, 0.2, { freq: 2000, type: 'highpass' });
+        break;
+      case 'shell':
+        this.osc('triangle', 3200 + Math.random() * 800, t, 0.06, 0.06);
+        this.osc('triangle', 2600 + Math.random() * 600, t + 0.07, 0.05, 0.04);
+        break;
+      case 'gore':
+        this.noise(t, 0.18, 0.5, { freq: 500, to: 150, q: 4 });
+        this.osc('sine', 80, t, 0.12, 0.3, { to: 50 });
+        break;
+      case 'splatter':
+        this.noise(t, 0.4, 0.6, { freq: 700, to: 120, q: 3 });
+        this.noise(t + 0.05, 0.25, 0.4, { freq: 300, q: 6 });
+        break;
+      case 'groan': {
+        const f = 70 + Math.random() * 40;
+        this.osc('sawtooth', f, t, 1.2, 0.12, { to: f * 0.7, attack: 0.2 });
+        this.noise(t, 1.0, 0.15, { freq: 400, to: 200, q: 8 });
+        break;
+      }
+      case 'screech':
+        this.osc('sawtooth', 900, t, 0.5, 0.15, { to: 1800 });
+        this.noise(t, 0.5, 0.25, { freq: 3000, q: 5 });
+        break;
+      case 'roar':
+        this.osc('sawtooth', 55, t, 1.6, 0.35, { to: 40, attack: 0.15 });
+        this.noise(t, 1.5, 0.5, { freq: 300, to: 90, q: 2 });
+        break;
+      case 'heartbeat':
+        this.osc('sine', 55, t, 0.15, 0.6, { to: 40 });
+        this.osc('sine', 50, t + 0.22, 0.15, 0.45, { to: 38 });
+        break;
       case 'gob':
         this.osc('square', 300, t, 0.08, 0.1, { to: 500 });
         break;
@@ -199,6 +243,16 @@ export class Audio {
 
 const g = (a) => a.musicGain;
 const TRACKS = {
+  horror: {
+    bpm: 60,
+    play(a, s, t, d) {
+      // Dron grave, golpes lejanos y notas disonantes
+      if (s % 32 === 0) a.osc('sawtooth', 41.2, t, d * 32, 0.1, { dest: g(a), attack: 2, curve: 'lin' });
+      if (s % 32 === 16) a.osc('sine', 43.6, t, d * 16, 0.12, { dest: g(a), attack: 1, curve: 'lin' });
+      if (s % 16 === 8 && Math.random() < 0.5) a.noise(t, 1.5, 0.12, { freq: 200, to: 60, dest: g(a) });
+      if (s % 8 === 3 && Math.random() < 0.3) a.osc('sine', a.note([1, 6, 11][Math.floor(Math.random() * 3)], 440), t, 2.5, 0.025, { dest: g(a), attack: 0.4 });
+    },
+  },
   lobby: {
     bpm: 84,
     play(a, s, t, d) {

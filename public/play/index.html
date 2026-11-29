@@ -28,6 +28,13 @@
         <summary>Opciones del visor</summary>
         <label><input type="checkbox" id="optVR" /> Usar mundo virtual completo (sin passthrough)</label>
         <label><input type="checkbox" id="optLeft" /> Blaster en la mano izquierda</label>
+        <label>Calidad
+          <select id="optQuality">
+            <option value="auto">Automática</option>
+            <option value="low">Baja (Quest 2)</option>
+            <option value="high">Alta (Quest 3 / 3S)</option>
+          </select>
+        </label>
         <label>ID del visor <input id="optId" maxlength="20" /></label>
         <button id="optSave">Guardar</button>
       </details>

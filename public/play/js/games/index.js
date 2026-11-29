@@ -6,5 +6,6 @@ import duel from './duel.js';
 import gallery from './gallery.js';
 import bastion from './bastion.js';
 import nova from './nova.js';
+import infestacion from './infestacion.js';
 
-export const GAMES = { lobby, burbujas: bubbles, pintura: paint, robots, duelo: duel, feria: gallery, bastion, nova };
+export const GAMES = { lobby, burbujas: bubbles, pintura: paint, robots, duelo: duel, feria: gallery, bastion, nova, infestacion };

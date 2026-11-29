@@ -44,7 +44,7 @@ module.exports = {
     function startWave() {
       wave++;
       bestWave = Math.max(bestWave, wave);
-      const count = 3 + wave * 2 + n;
+      const count = 3 + Math.min(wave, 12) * 2 + n; // tope para sesiones de 1 hora
       toSpawn = [];
       if (wave % 5 === 0) toSpawn.push('boss');
       for (let i = 0; i < count; i++) {
@@ -140,7 +140,7 @@ module.exports = {
           const to = V.sub(dest, e.p);
           const d = V.len(to);
           const bob = [0, Math.sin(e.age * 3 + e.phase) * 0.08, 0];
-          const speed = k.speed * (1 + wave * 0.03);
+          const speed = k.speed * (1 + Math.min(wave, 15) * 0.03);
           let vel = d > 0.02 ? V.mul(to, Math.min(speed, d / dt) / d) : [0, 0, 0];
           // Movimiento lateral en zigzag para los exploradores.
           if (e.kind === 'scout') vel = V.add(vel, [Math.sin(e.age * 2.2 + e.phase) * 0.25, 0, Math.cos(e.age * 1.7 + e.phase) * 0.25]);

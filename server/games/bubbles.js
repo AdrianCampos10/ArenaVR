@@ -57,7 +57,7 @@ module.exports = {
         lastPop = room.elapsed;
       }
       room.fx({ k: 'pop', p: e.p.map((v) => Math.round(v * 1000) / 1000), c: e.c, r: e.r, note: combo % 15, by: p.id, pts: pts * mult });
-      if (e.kind === 'big') for (let i = 0; i < 5; i++) spawnBubble('tiny', e.p);
+      if (e.kind === 'big') for (let i = 0; i < 5 && room.ents.size < 38; i++) spawnBubble('tiny', e.p);
       if (e.kind === 'gold') {
         rainbowUntil = room.elapsed + 8;
         room.fx({ k: 'announce', text: '¡ARCOÍRIS! Puntos dobles', sfx: 'magic' });
@@ -79,7 +79,7 @@ module.exports = {
         spawnAcc += dt;
         const alive = room.ents.size;
         const every = room.elapsed < rainbowUntil ? 0.2 : 0.45;
-        if (spawnAcc > every && alive < maxAlive * (room.elapsed < rainbowUntil ? 1.6 : 1)) {
+        if (spawnAcc > every && alive < Math.min(32, maxAlive * (room.elapsed < rainbowUntil ? 1.6 : 1))) {
           spawnAcc = 0;
           const r = room.rand();
           spawnBubble(r < 0.05 ? 'gold' : r < 0.15 ? 'big' : 'n');

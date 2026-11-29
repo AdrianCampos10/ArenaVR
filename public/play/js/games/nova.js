@@ -4,6 +4,7 @@ import { EntitySync } from '../sync.js';
 import { text, roundRect, fmtTime } from '../hud.js';
 import { makeHumanoidAvatar } from '../models.js';
 import { hash } from './bastion.js';
+import { Gore } from '../gore.js';
 
 const WEAPONS = {
   plasma: { name: 'PLASMA', cd: 0.22, style: 'plasma', sfx: 'laser', color: '#5bf0ff' },
@@ -42,6 +43,9 @@ export default {
     let last = null;
     let flagMeshes = [];
     let zone = null;
+    const gore = ctx.options && ctx.options.gore ? new Gore(arena) : null;
+    const skinOf = (id) => (last && last.pl.find((p) => p.i === id)?.sk) || 'r';
+    const fluid = (id) => (skinOf(id) === 'h' ? '#7a0a0a' : '#121212');
 
     engine.avatarFactory = (p, color) =>
       makeHumanoidAvatar(p.n, {
@@ -151,6 +155,12 @@ export default {
         if (x.flags) x.flags.forEach((f, t) => flagMeshes[t] && flagMeshes[t].position.set(f.p[0], f.p[1] - 0.25, f.p[2]));
       },
       onFx(f) {
+        if (gore && (f.k === 'nHit' && !f.sh)) gore.spray([f.p[0], f.p[1] - 0.3, f.p[2]], null, 16, 1.8, fluid(f.id));
+        if (gore && f.k === 'tag') {
+          gore.spray([f.p[0], f.p[1] - 0.2, f.p[2]], null, f.head ? 70 : 45, 2.6, fluid(f.id));
+          gore.decal([f.p[0], 0.003, f.p[2]], [0, 1, 0], 0.55, fluid(f.id));
+          audio.play('splatter');
+        }
         if (f.k === 'nHit') {
           fx.burst(f.p, f.sh ? '#5bf0ff' : '#ff7744', { count: 10, speed: 1.2, size: 0.03, life: 0.3 });
           if (f.id === meId) {
@@ -189,6 +199,7 @@ export default {
       },
       update(dt, time) {
         sync.tick(dt, time);
+        if (gore) gore.update(dt);
         flagMeshes.forEach((m) => (m.userData.cloth.rotation.y = Math.sin(time * 3) * 0.3));
         const s = last;
         if (!s) return;
@@ -215,6 +226,7 @@ export default {
       },
       dispose() {
         sync.clear();
+        if (gore) gore.dispose();
         arena.remove(group);
         engine.avatarFactory = null;
         engine.clearAvatars();

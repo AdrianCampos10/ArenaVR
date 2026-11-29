@@ -32,6 +32,7 @@ const autoAim = () => {
     }
     const myId = new URLSearchParams(location.search).get('id');
     const me = s.pl.find((p) => p.i === myId);
+    if (s.g === 'infestacion') targets = s.ents.filter((x) => x.k === 'mo').map((x) => [x.p[0], x.s === 'corredor' ? 0.5 : x.s === 'bruto' ? 1.6 : 1.3, x.p[2]]);
     if (s.g === 'bastion') targets = s.ents.filter((x) => x.k === 'en' && x.s !== 'aliado' && x.st === 'expose').map((x) => [x.p[0], x.hd - 0.35, x.p[2]]);
     if (s.g === 'nova') targets = s.pl.filter((p) => me && p.t !== me.t && !p.dn).map((p) => [p.h[0], p.h[1] - 0.4, p.h[2]]);
     if (s.g === 'duelo') targets = s.pl.filter((p) => p.i !== new URLSearchParams(location.search).get('id') && !p.dn).map((p) => [p.h[0], p.h[1] - 0.4, p.h[2]]);
@@ -65,7 +66,9 @@ const autoAim = () => {
   await pages[0].screenshot({ path: path.join(out, `${game}-0-lobby.png`) });
 
   const names = { P1: 'Ana', P2: 'Leo', P3: 'Sofi', P4: 'Max' };
-  const sess = await post('/api/sessions', { customer: 'Prueba', headsetIds: pages.map((_, i) => `P${i + 1}`), names, playlist: [{ gameId: game, minutes: 1 }], theme: process.env.THEME || 'robots', mode: process.env.MODE || 'rotar' });
+  if (process.env.ADULT) await post('/api/settings', { adultContent: true });
+  const sess = await post('/api/sessions', {
+    adult: !!process.env.ADULT, ageConfirmed: !!process.env.ADULT, customer: 'Prueba', headsetIds: pages.map((_, i) => `P${i + 1}`), names, playlist: [{ gameId: game, minutes: 1 }], theme: process.env.THEME || 'robots', mode: process.env.MODE || 'rotar' });
   if (sess.error) throw new Error(sess.error);
   await post(`/api/sessions/${sess.id}/start`);
   for (const p of pages) await p.evaluate(autoAim);

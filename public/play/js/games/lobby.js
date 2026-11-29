@@ -123,7 +123,7 @@ export default {
           text(c, s.seconds != null ? `${s.status}  ${fmtTime(s.seconds)}` : s.status, w / 2, h / 2, 46, '#e8f3ff', 'center', 700);
         });
         const lb = s.leaderboard;
-        const key = JSON.stringify([engine.mode, s.next, lb, s.queue, s.active, engine.cal && engine.cal.at, engine.settings.aimPitch | 0]);
+        const key = JSON.stringify([engine.mode, s.next, lb, s.queue, s.active, s.hideGame, engine.cal && engine.cal.at, engine.settings.aimPitch | 0]);
         engine.hudCenter.visible = true;
         engine.hudCenter.draw(key, (c, w, h) => {
           roundRect(c, 6, 6, w - 12, h - 12, 46, 'rgba(10,12,30,0.62)');
@@ -137,7 +137,7 @@ export default {
               text(c, NAMES[g] || g, x, y, 40, '#ffd23f');
               list.slice(0, 3).forEach((r, i) => text(c, `${i + 1}. ${r.name}  ${r.score}`, x, y + 50 + i * 46, 36, '#fff', 'center', 600));
             });
-            if (s.active) text(c, `Jugando: ${s.active.customer} · ${fmtTime(s.active.remaining)}`, w / 2, h - 90, 36, '#9fe');
+            if (s.active) text(c, s.hideGame ? `Partida +18 en curso (no se transmite) · ${fmtTime(s.active.remaining)}` : `Jugando: ${s.active.customer} · ${fmtTime(s.active.remaining)}`, w / 2, h - 90, 36, s.hideGame ? '#ff8888' : '#9fe');
             if (s.queue && s.queue.length) text(c, `Siguen: ${s.queue.slice(0, 3).join(', ')}`, w / 2, h - 45, 32, '#ccd', 'center', 600);
             return;
           }
@@ -162,4 +162,4 @@ export default {
   },
 };
 
-const NAMES = { bastion: 'Operación Bastión', nova: 'Escudo Nova', burbujas: 'Burbujas Mágicas', pintura: 'Guerra de Pintura', feria: 'Feria de Tiro', robots: 'Invasión Robótica', duelo: 'Duelo de Luz' };
+const NAMES = { infestacion: 'Infestación (+18)', bastion: 'Operación Bastión', nova: 'Escudo Nova', burbujas: 'Burbujas Mágicas', pintura: 'Guerra de Pintura', feria: 'Feria de Tiro', robots: 'Invasión Robótica', duelo: 'Duelo de Luz' };

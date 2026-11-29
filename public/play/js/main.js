@@ -32,6 +32,7 @@ let lobbyCountdown = null;
 let myName = headsetId;
 let placedDesktop = false;
 let teamMode = 'coop';
+let gameOptions = {};
 
 const engine = new Engine({
   audio,
@@ -74,7 +75,7 @@ function setGame(id, initData) {
   const def = GAMES[id] || GAMES.lobby;
   engine.setStyle(def.style);
   audio.setMusic(def.music);
-  const inst = def.create({ engine, arena: engine.arena, fx: engine.fx, audio, net, meId: isTV ? null : headsetId, colors });
+  const inst = def.create({ engine, arena: engine.arena, fx: engine.fx, audio, net, meId: isTV ? null : headsetId, colors, options: gameOptions });
   engine.targets = inst.targets || [];
   current = { id: def.id, def, inst };
   results = null;
@@ -121,6 +122,7 @@ function onMessage(m) {
       clearTimeout(lobbyTimer);
       colors = m.colors || colors;
       teamMode = m.teamMode || 'coop';
+      gameOptions = m.options || {};
       engine.setArenaSize(m.arena.w, m.arena.l);
       setGame(m.g, m.data);
       break;
@@ -172,7 +174,7 @@ function onMessage(m) {
 }
 
 function setLobbyTV(m) {
-  lobbyState = { ...lobbyState, leaderboard: m.leaderboard || lobbyState.leaderboard, queue: m.queue || [], active: m.active || null };
+  lobbyState = { ...lobbyState, leaderboard: m.leaderboard || lobbyState.leaderboard, queue: m.queue || [], active: m.active || null, hideGame: !!m.hideGame };
   if (current.id === 'lobby') current.inst.setState(lobbyState);
   // Si la sala terminó, la TV vuelve al ranking.
   if (current.id !== 'lobby' && m.type === 'tv' && !m.game) setGame('lobby');
@@ -272,7 +274,9 @@ function drawIntro(s, me) {
       roundRect(c, w / 2 - 80, 145, 160, 54, 27, '#ff3d81');
       text(c, def.age, w / 2, 172, 38, '#fff');
     }
-    (def.instructions || []).forEach((l, i) => text(c, l, w / 2, 245 + i * 58, 38, i === 3 ? '#ffb547' : '#e8f3ff', 'center', 600));
+    const lines = [...(def.instructions || [])];
+    if (gameOptions.gore && !lines.some((l) => l.includes('+18'))) lines[3] = 'Modo +18: sangre y violencia gráfica activadas';
+    lines.forEach((l, i) => text(c, l, w / 2, 245 + i * 58, 38, i === 3 ? (gameOptions.gore ? '#ff5555' : '#ffb547') : '#e8f3ff', 'center', 600));
     const realTeams = new Set(s.pl.map((p) => p.t)).size > 1;
     if (teamMode === 'teams' && realTeams && me) {
       text(c, `Tu equipo: ${TEAM_NAMES[me.t]}`, w / 2, h - 150, 52, colors[me.t]);
@@ -334,19 +338,21 @@ engine.onFrame = (dt, t) => {
 setGame('lobby');
 
 // ---------- pantalla de inicio ----------
-$('#who').textContent = isTV ? 'Pantalla de público (TV)' : headsetId;
+$('#who').textContent = isTV ? 'Pantalla de público (TV)' : `${headsetId} · ${engine.device}${engine.lowSpec ? ' (calidad baja)' : ''}`;
 $('#optId').value = headsetId;
 $('#optVR').checked = !!engine.settings.vr;
 $('#optLeft').checked = !!engine.settings.leftHanded;
+$('#optQuality').value = engine.settings.quality || 'auto';
 $('#optSave').onclick = () => {
   engine.settings.vr = $('#optVR').checked;
   engine.settings.leftHanded = $('#optLeft').checked;
+  engine.settings.quality = $('#optQuality').value;
   engine.saveSettings();
   const id = $('#optId').value.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
   if (id && id !== headsetId) {
     localStorage.setItem('arenaHeadsetId', id);
-    location.reload();
   }
+  location.reload();
 };
 
 async function setupEntry() {

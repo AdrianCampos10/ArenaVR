@@ -3,6 +3,9 @@ const WEAPONS = {
   rifle: { name: 'Rifle', cd: 0.13, mag: 30, dmg: 1, pellets: 1, spread: 0.012 },
   escopeta: { name: 'Escopeta', cd: 0.75, mag: 6, dmg: 1, pellets: 6, spread: 0.07 },
   precision: { name: 'Precisión', cd: 1.1, mag: 5, dmg: 5, pellets: 1, spread: 0 },
+  pistola: { name: 'Pistola', cd: 0.25, mag: 15, dmg: 2, pellets: 1, spread: 0.006 },
+  escopetaPesada: { name: 'Escopeta', cd: 0.85, mag: 8, dmg: 1.2, pellets: 9, spread: 0.06 },
+  asalto: { name: 'Rifle de asalto', cd: 0.095, mag: 32, dmg: 1.4, pellets: 1, spread: 0.014 },
   // Escudo Nova
   plasma: { name: 'Plasma', cd: 0.22, mag: 40, dmg: 1, pellets: 1, spread: 0.01, shieldMult: 2.2, hpMult: 0.5 },
   carabina: { name: 'Carabina', cd: 0.14, mag: 32, dmg: 1, pellets: 1, spread: 0.012, shieldMult: 0.7, hpMult: 1.6 },

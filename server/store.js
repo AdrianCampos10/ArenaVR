@@ -14,6 +14,8 @@ const DEFAULTS = {
     pricePerMinute: 5, // por jugador
     lobbyMinutes: 1, // pausa entre juegos de la playlist
     warnSecondsBefore: 60,
+    adultContent: false, // habilita el modo +18 (sangre y juegos de terror)
+    tvHideAdult: true, // la TV del público no muestra partidas +18
   },
   games: [], // se llena con el catálogo de server/games
   scores: [],

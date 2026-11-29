@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { EntitySync } from '../sync.js';
 import { text, roundRect, fmtTime } from '../hud.js';
 import { makeHumanoid, makeHumanoidAvatar, makeEnvironment, mulberry } from '../models.js';
+import { Gore } from '../gore.js';
 
 export const WEAPONS = {
   rifle: { name: 'RIFLE', cd: 0.13, style: 'rifle', sfx: 'blaster', color: '#ffb547' },
@@ -66,6 +67,9 @@ export default {
     let me = null;
     let last = null;
     const concrete = concreteTexture();
+    // Modo +18: sangre (humanos) o aceite (robots)
+    const gore = ctx.options && ctx.options.gore ? new Gore(arena) : null;
+    const fluid = (sk) => (sk === 'r' ? '#121212' : '#7a0a0a');
 
     // TV: vista desde arriba, dentro del búnker
     engine.tvView = { pos: [0, 4.2, -engine.arenaSize.l / 2 - 1.2], look: [0, 0.6, 0.8] };
@@ -149,7 +153,7 @@ export default {
       c.rotation.y = Math.atan2(e.f[0], e.f[2]);
       h.position.y = e.hd;
       c.add(h);
-      c.userData = { h, sensor: h.userData.sensor };
+      c.userData = { h, sensor: h.userData.sensor, sk: e.sk };
       return c;
     }
 
@@ -245,6 +249,15 @@ export default {
       },
       onFx(f) {
         if (f.k === 'enDown') {
+          const dead = enemies.get(f.id);
+          if (gore) {
+            const sk = dead ? dead.userData.sk : 'h';
+            const head = [f.p[0], f.head ? 1.6 : 1.25, f.p[2]];
+            gore.spray(head, [-f.p[0] * 0.2, 0.4, -f.p[2] * 0.2], f.head ? 70 : 40, 2.6, fluid(sk));
+            gore.decal([f.p[0], 0.003, f.p[2]], [0, 1, 0], 0.6, fluid(sk));
+            if (sk === 'r') fx.burst(head, '#ffd27a', { count: 20, speed: 2, size: 0.03 });
+            audio.play('splatter');
+          }
           fx.burst(f.p.map((v, i) => (i === 1 ? 1.3 : v)), f.ally ? ALLY : '#ffffff', { count: 24, speed: 1.3, size: 0.035 });
           if (f.by === meId) {
             fx.popup([f.p[0], 1.9, f.p[2]], f.ally ? `${f.pts} ¡ALIADO!` : f.head ? `¡A LA CABEZA! +${f.pts}` : `+${f.pts}`, f.ally ? '#ff6b6b' : f.head ? '#ffd23f' : '#fff', f.head ? 60 : 52);
@@ -253,6 +266,10 @@ export default {
             if (f.ally) engine.flashScreen('#ff0000', 0.35);
           }
         } else if (f.k === 'enHit') {
+          if (gore) {
+            const o = enemies.get(f.id);
+            gore.spray(f.p, null, 18, 1.8, fluid(o ? o.userData.sk : 'h'));
+          }
           fx.burst(f.p, '#ffe9a0', { count: 8, speed: 1.2, size: 0.025, life: 0.3 });
           const o = enemies.get(f.id);
           if (o && o.userData.sensor) {
@@ -310,6 +327,7 @@ export default {
       },
       update(dt, time) {
         enemies.tick(dt, time);
+        if (gore) gore.update(dt);
         for (let i = dying.length - 1; i >= 0; i--) {
           const d = dying[i];
           d.t += dt;
@@ -339,6 +357,7 @@ export default {
       },
       dispose() {
         enemies.clear();
+        if (gore) gore.dispose();
         dying.forEach((d) => group.remove(d.o));
         arena.remove(group);
         engine.avatarFactory = null;

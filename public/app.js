@@ -12,6 +12,10 @@ const PRESETS = [
   { name: 'Adultos 25 min', items: [['feria', 6], ['robots', 9], ['duelo', 9]] },
   { name: 'Táctico 25 min', items: [['bastion', 12], ['nova', 12]] },
   { name: 'Todo 30 min', items: [['pintura', 7], ['feria', 6], ['robots', 8], ['duelo', 6]] },
+  { name: 'Hora familiar 60 min', items: [['burbujas', 8], ['pintura', 12], ['feria', 12], ['robots', 15], ['pintura', 8]] },
+  { name: 'Hora táctica 60 min', items: [['feria', 8], ['bastion', 18], ['nova', 15], ['robots', 14]] },
+  { name: 'Terror +18 30 min', adult: true, items: [['bastion', 12], ['infestacion', 16]] },
+  { name: 'Hora +18 60 min', adult: true, items: [['nova', 14], ['infestacion', 20], ['bastion', 15], ['infestacion', 6]] },
 ];
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -186,7 +190,7 @@ function renderSessions() {
         if (x.state === 'pending') btns.push(`<button data-act="stop" data-id="${x.id}" class="ghost">Cancelar</button>`);
         if (!x.paid && x.state !== 'cancelled') btns.push(`<button data-act="pay" data-id="${x.id}" class="ghost">Cobrar</button>`);
         return `<tr class="${x.state}">
-          <td>${esc(x.customer)}</td>
+          <td>${esc(x.customer)}${x.adult ? ' <span class="tag adult">+18</span>' : ''}</td>
           <td>${x.players}</td>
           <td>${x.playlist.map((p) => `${esc(gameName(p.gameId))} (${p.minutes}m)`).join(', ')}</td>
           <td>${x.state === 'pending' ? mmss(x.total) : mmss(x.remaining)}</td>
@@ -226,16 +230,18 @@ function renderQuote() {
 }
 
 function renderGames() {
-  const key = JSON.stringify(state.games);
+  const key = JSON.stringify(state.games) + state.settings.adultContent;
   if (renderGames.last !== key) {
+    $('#adultBox').hidden = !state.settings.adultContent;
     renderGames.last = key;
     $('#games').innerHTML = state.games
       .map(
         (g) => `<li><span><b>${esc(g.name)}</b>${g.minAge ? `<span class="age">${g.minAge}+</span>` : ''}<br><small class="muted">${esc(g.description || `escena: ${g.scene}`)} · ${g.minPlayers}-${g.maxPlayers} jug.</small></span>${g.client === 'web' ? '' : `<button class="ghost tiny" data-delgame="${esc(g.id)}">Eliminar</button>`}</li>`
       )
       .join('');
-    $('#presets').innerHTML = PRESETS.filter((p) => p.items.every(([id]) => state.games.some((g) => g.id === id)))
-      .map((p, i) => `<span class="chip preset" data-preset="${i}">${esc(p.name)}</span>`)
+    $('#presets').innerHTML = PRESETS.map((p, i) => ({ p, i }))
+      .filter(({ p }) => p.items.every(([id]) => state.games.some((g) => g.id === id)) && (!p.adult || state.settings.adultContent))
+      .map(({ p, i }) => `<span class="chip preset ${p.adult ? 'adult' : ''}" data-preset="${i}">${esc(p.name)}</span>`)
       .join('');
   }
 }
@@ -251,10 +257,16 @@ function renderSettings() {
     pricePerMinute: 'Precio por minuto / jugador',
     lobbyMinutes: 'Minutos de lobby entre juegos',
     warnSecondsBefore: 'Aviso antes del final (seg)',
+    adultContent: 'Habilitar contenido +18 (sangre, terror). Solo adultos con identificación.',
+    tvHideAdult: 'Ocultar en la TV del público las partidas +18',
   };
   $('#settings').innerHTML =
     Object.entries(state.settings)
-      .map(([k, v]) => `<label>${labels[k] || k}<input name="${k}" value="${esc(v)}" ${typeof v === 'number' ? 'type="number" step="any"' : ''}/></label>`)
+      .map(([k, v]) =>
+        typeof v === 'boolean'
+          ? `<label class="check"><input type="checkbox" name="${k}" ${v ? 'checked' : ''}/> ${labels[k] || k}</label>`
+          : `<label>${labels[k] || k}<input name="${k}" value="${esc(v)}" ${typeof v === 'number' ? 'type="number" step="any"' : ''}/></label>`
+      )
       .join('') + '<button type="submit">Guardar ajustes</button>';
 }
 
@@ -317,6 +329,8 @@ $('#newSession').onsubmit = async (e) => {
       names: Object.fromEntries(headsetIds.filter((id) => playerNames[id]).map((id) => [id, playerNames[id]])),
       bots: f.get('bots'),
       theme: f.get('theme'),
+      adult: $('#adultOn').checked,
+      ageConfirmed: $('#adultOn').checked && $('#ageOk').checked,
       mode: f.get('mode'),
       playlist,
       price: f.get('price'),
@@ -336,7 +350,10 @@ $('#newSession').onsubmit = async (e) => {
 $('#settings').onsubmit = async (e) => {
   e.preventDefault();
   try {
-    await api('POST', '/api/settings', Object.fromEntries(new FormData(e.target)));
+    const data = Object.fromEntries(new FormData(e.target));
+    e.target.querySelectorAll('input[type=checkbox]').forEach((c) => (data[c.name] = c.checked));
+    await api('POST', '/api/settings', data);
+    renderGames.last = '';
     alert('Ajustes guardados');
   } catch (err) {
     alert(err.message);

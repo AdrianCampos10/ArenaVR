@@ -54,6 +54,7 @@ tr.ended td, tr.cancelled td { color: var(--muted); }
 tr.running td, tr.paused td { background: rgba(91, 140, 255, 0.08); }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .tag { font-size: 11px; padding: 2px 6px; border-radius: 10px; background: rgba(255, 181, 71, 0.15); color: var(--warn); }
+.tag.adult { background: rgba(200, 30, 30, 0.3); color: #ff9a9a; }
 .tag.ok { background: rgba(46, 204, 143, 0.15); color: var(--ok); }
 .active { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
 .grow { flex: 1; min-width: 220px; }
@@ -74,6 +75,9 @@ tr.running td, tr.paused td { background: rgba(91, 140, 255, 0.08); }
 .chip.preset { cursor: pointer; background: rgba(91, 140, 255, 0.12); }
 .leaderboard { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .leaderboard ol { margin: 4px 0 0; padding-left: 20px; }
+.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+fieldset.adult { border-color: #7a1c1c; background: rgba(122, 28, 28, 0.12); }
+.chip.preset.adult { background: rgba(200, 30, 30, 0.25); color: #ffb0b0; }
 .age { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(255, 61, 129, 0.2); color: #ff8fb8; margin-left: 4px; }
 .games li { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 summary { cursor: pointer; }

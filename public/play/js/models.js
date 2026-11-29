@@ -19,6 +19,9 @@ export function makeBlaster(style = 'duel', accent = '#22c7ff') {
     plasma: { body: '#d9e2ff', body2: '#2a2f45', glow: accent },
     carabina: { body: '#2e3340', body2: '#14171f', glow: accent },
     fusion: { body: '#1b1e2b', body2: '#000000', glow: '#b45cff' },
+    pistola: { body: '#2a2b2e', body2: '#151517', glow: '#3a3a3a' },
+    escopetaPesada: { body: '#24221f', body2: '#5a3a22', glow: '#3a3a3a' },
+    asalto: { body: '#2b2d2a', body2: '#1a1b19', glow: '#3a3a3a' },
   }[style] || { body: '#ccc', body2: '#333', glow: accent };
 
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.13, 6, 12), std(S.body));
@@ -113,6 +116,68 @@ export function makeBlaster(style = 'duel', accent = '#22c7ff') {
       muzzle.scale.setScalar(2);
       g.userData.muzzle = new THREE.Vector3(0, 0.03, -0.33);
     }
+  } else if (style === 'pistola' || style === 'escopetaPesada' || style === 'asalto') {
+    // Armas realistas (modo +18): se reemplaza el cuerpo de juguete por piezas metálicas.
+    g.clear();
+    const steel = new THREE.MeshStandardMaterial({ color: S.body, roughness: 0.35, metalness: 0.85 });
+    const dark = new THREE.MeshStandardMaterial({ color: '#111214', roughness: 0.6, metalness: 0.5 });
+    const wood = new THREE.MeshStandardMaterial({ color: '#5a3a22', roughness: 0.7 });
+    const polymer = new THREE.MeshStandardMaterial({ color: '#1c1d1f', roughness: 0.85 });
+    const box = (w, h, d, m, x, y, z, rx = 0) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      b.position.set(x, y, z);
+      b.rotation.x = rx;
+      g.add(b);
+      return b;
+    };
+    const tube = (r, len, m, x, y, z) => {
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 14), m);
+      t.rotation.x = Math.PI / 2;
+      t.position.set(x, y, z);
+      g.add(t);
+      return t;
+    };
+    let muzzleZ;
+    if (style === 'pistola') {
+      box(0.03, 0.032, 0.19, steel, 0, 0.035, -0.05); // corredera
+      for (let i = 0; i < 6; i++) box(0.031, 0.026, 0.003, dark, 0, 0.037, 0.02 + i * 0.006); // estrías
+      box(0.028, 0.022, 0.16, polymer, 0, 0.012, -0.04); // armazón
+      box(0.027, 0.1, 0.042, polymer, 0, -0.04, 0.035, -0.28); // empuñadura
+      box(0.006, 0.008, 0.006, dark, 0, 0.055, -0.135); // mira delantera
+      box(0.02, 0.008, 0.006, dark, 0, 0.055, 0.035); // mira trasera
+      const guard = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.003, 6, 16, Math.PI), polymer);
+      guard.position.set(0, -0.005, -0.01);
+      guard.rotation.set(0, Math.PI / 2, Math.PI);
+      g.add(guard);
+      tube(0.006, 0.01, dark, 0, 0.033, -0.146);
+      muzzleZ = -0.15;
+    } else if (style === 'escopetaPesada') {
+      tube(0.011, 0.42, steel, 0, 0.04, -0.17); // cañón
+      tube(0.009, 0.36, dark, 0, 0.018, -0.14); // tubo de cartuchos
+      const pump = tube(0.019, 0.1, wood, 0, 0.022, -0.17); // corredera de bombeo
+      pump.userData.pump = true;
+      g.userData.pump = pump;
+      box(0.034, 0.05, 0.14, steel, 0, 0.03, 0.04); // cajón de mecanismos
+      box(0.03, 0.09, 0.04, wood, 0, -0.03, 0.09, -0.35); // empuñadura
+      box(0.034, 0.06, 0.2, wood, 0, 0.0, 0.2, 0.12); // culata
+      box(0.004, 0.01, 0.004, dark, 0, 0.055, -0.375);
+      muzzleZ = -0.385;
+    } else {
+      tube(0.008, 0.2, steel, 0, 0.045, -0.24); // cañón
+      box(0.016, 0.016, 0.03, dark, 0, 0.045, -0.35); // supresor de flama
+      box(0.036, 0.04, 0.17, polymer, 0, 0.045, -0.12); // guardamanos
+      for (let i = 0; i < 8; i++) box(0.02, 0.006, 0.01, dark, 0, 0.068, -0.19 + i * 0.022); // riel
+      box(0.034, 0.055, 0.16, steel, 0, 0.035, 0.03); // receptor
+      box(0.022, 0.09, 0.035, polymer, 0, -0.03, -0.035, 0.22); // cargador curvo
+      box(0.026, 0.085, 0.035, polymer, 0, -0.035, 0.08, -0.3); // empuñadura
+      box(0.03, 0.05, 0.16, polymer, 0, 0.03, 0.2); // culata
+      box(0.018, 0.022, 0.05, dark, 0, 0.085, 0.0); // mira
+      muzzleZ = -0.37;
+    }
+    g.userData.muzzle = new THREE.Vector3(0, style === 'escopetaPesada' ? 0.04 : style === 'pistola' ? 0.035 : 0.045, muzzleZ);
+    g.userData.ejector = new THREE.Vector3(0.02, 0.05, style === 'pistola' ? -0.02 : 0.03);
+    g.userData.glowMats = [];
+    g.userData.realistic = true;
   } else if (style === 'duel') {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.004, 6, 24), glow(S.glow));
     ring.position.set(0, 0.03, -0.1);

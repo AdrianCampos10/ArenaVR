@@ -1,7 +1,7 @@
 // Registro de juegos y fábrica de salas.
 const { Room } = require('./room');
 
-const modules = [require('./bubbles'), require('./paint'), require('./gallery'), require('./robots'), require('./duel'), require('./bastion'), require('./nova')];
+const modules = [require('./bubbles'), require('./paint'), require('./gallery'), require('./robots'), require('./duel'), require('./bastion'), require('./nova'), require('./infestacion')];
 const byId = Object.fromEntries(modules.map((m) => [m.id, m]));
 
 // Entrada del catálogo que usa el panel del operador.

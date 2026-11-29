@@ -1,5 +1,5 @@
 // =====================================================================
-//  ARENA VR · Blaster para control Meta Quest 3 / 3S (Touch Plus)
+//  ARENA VR · Blaster para controles Meta Quest 2 y Quest 3 / 3S
 //  Diseño paramétrico para impresión 3D (PLA o PETG).
 //
 //  IMPORTANTE: el control se rastrea con LEDs infrarrojos en la cabeza
@@ -12,9 +12,16 @@
 //  3) Imprime este archivo. Sujeta con una cinta de velcro de 20 mm.
 // =====================================================================
 
-/* [Medidas del mango del control (mm)] */
-mango_ancho = 34;      // de lado a lado
-mango_fondo = 40;      // de adelante (gatillo) hacia atrás
+/* [Control] */
+// "quest3" = Quest 3 / 3S (Touch Plus, sin aro) · "quest2" = Quest 2 (Touch con aro de rastreo)
+control = "quest3";
+/* [Medidas del mango del control (mm)] — 0 = usar las del preset; MIDE tu control y ajusta */
+mango_ancho_medido = 0;
+mango_fondo_medido = 0;
+mango_ancho = mango_ancho_medido > 0 ? mango_ancho_medido : (control == "quest2" ? 36 : 34);
+mango_fondo = mango_fondo_medido > 0 ? mango_fondo_medido : (control == "quest2" ? 42 : 40);
+// En el Quest 2 el aro de rastreo pasa por arriba de la mano: el cañón va más abajo para no taparlo.
+altura_canon = control == "quest2" ? 36 : 44;
 holgura = 0.6;         // juego extra para que entre
 /* [Estilo] */
 estilo = "laser";      // "laser" (adultos), "burbujas" (niños), "pintura"
@@ -49,7 +56,7 @@ module abrazadera() {
 // Sistema de coordenadas: eje del mango = Z (arriba), frente (lado del gatillo) = +Y.
 // El cañón nace delante de los dedos y apunta hacia adelante (angulo_canon desde el eje del mango).
 frente = ed / 2 + pared;
-origen_canon = [0, frente + 30, 44];
+origen_canon = [0, frente + 30, altura_canon];
 dir_canon = [0, sin(angulo_canon), cos(angulo_canon)];
 
 // ---------- Guardamonte: une la abrazadera con el cañón, por delante de los dedos ----------

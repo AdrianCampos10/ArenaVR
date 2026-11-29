@@ -121,13 +121,19 @@ function syncRoom(session, pos) {
     arena: { w: db.settings.arenaWidthM, l: db.settings.arenaLengthM },
     send: (to, msg, except) => roomSend(session, to, msg, except),
     bots: session.bots != null && session.bots !== '' ? Number(session.bots) : undefined,
-    options: { theme: session.theme || 'robots', mode: session.mode || 'rotar', modeIndex: session.playlist.slice(0, pos.index + 1).filter((x) => x.gameId === pos.seg.gameId).length - 1 },
+    options: { theme: session.theme || 'robots', gore: !!session.adult, mode: session.mode || 'rotar', modeIndex: session.playlist.slice(0, pos.index + 1).filter((x) => x.gameId === pos.seg.gameId).length - 1 },
   });
   room.sessionId = session.id;
   room.paused = session.state === 'paused';
   rooms.set(session.id, room);
   const init = JSON.stringify(room.initMessage()); // los visores lo reciben en syncHeadsets
+  if (!tvAllowed(session)) return;
   spectators.forEach((ws) => ws.readyState === 1 && ws.send(init));
+}
+
+// La pantalla pública no transmite partidas +18 (si así está configurado).
+function tvAllowed(session) {
+  return !(session && session.adult && db.settings.tvHideAdult);
 }
 
 function closeRoom(session) {
@@ -149,7 +155,7 @@ function roomSend(session, to, msg, except) {
     const h = headsets.get(id);
     if (h && h.ws && h.ws.readyState === 1) h.ws.send(raw);
   });
-  if (!to) spectators.forEach((ws) => ws.readyState === 1 && ws.send(raw));
+  if (!to && tvAllowed(session)) spectators.forEach((ws) => ws.readyState === 1 && ws.send(raw));
 }
 
 function saveResults(session, room) {
@@ -322,7 +328,7 @@ function getSession(id) {
   return s;
 }
 
-function validatePlaylist(playlist, players) {
+function validatePlaylist(playlist, players, adult) {
   if (!Array.isArray(playlist) || playlist.length === 0) throw new ApiError(400, 'La playlist está vacía');
   return playlist.map((it) => {
     const g = gameById(it.gameId);
@@ -332,6 +338,7 @@ function validatePlaylist(playlist, players) {
     if (players < g.minPlayers || players > g.maxPlayers) {
       throw new ApiError(400, `${g.name} es para ${g.minPlayers}-${g.maxPlayers} jugadores`);
     }
+    if (g.minAge >= 18 && !adult) throw new ApiError(400, `${g.name} es +18: marca la sesión como grupo adulto`);
     return { gameId: g.id, minutes };
   });
 }
@@ -347,12 +354,17 @@ const actions = {
     if (headsetIds.length && headsetIds.length !== players) {
       throw new ApiError(400, 'Asigna un visor por jugador');
     }
+    // Modo +18: debe estar habilitado en ajustes y confirmado por el operador en cada sesión.
+    const adult = !!body.adult;
+    if (adult && !db.settings.adultContent) throw new ApiError(400, 'El contenido +18 está deshabilitado en Ajustes');
+    if (adult && body.ageConfirmed !== true) throw new ApiError(400, 'Confirma que verificaste que todos son mayores de 18');
     const session = {
       id: uid(),
+      adult,
       customer: String(body.customer || 'Cliente').slice(0, 80),
       players,
       headsetIds,
-      playlist: validatePlaylist(body.playlist, players),
+      playlist: validatePlaylist(body.playlist, players, adult),
       state: 'pending',
       elapsedMs: 0,
       warned: false,
@@ -453,7 +465,7 @@ function json(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.stl': 'model/stl', '.wasm': 'application/wasm' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.stl': 'model/stl', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream' };
 
 async function handleApi(req, res, url) {
   if (ADMIN_PIN && req.headers['x-admin-pin'] !== ADMIN_PIN) throw new ApiError(401, 'PIN incorrecto');
@@ -466,7 +478,8 @@ async function handleApi(req, res, url) {
     const allowed = Object.keys(db.settings);
     for (const k of allowed) {
       if (body[k] === undefined) continue;
-      db.settings[k] = typeof db.settings[k] === 'number' ? Number(body[k]) : String(body[k]);
+      const t = typeof db.settings[k];
+      db.settings[k] = t === 'number' ? Number(body[k]) : t === 'boolean' ? body[k] === true || body[k] === 'true' || body[k] === 'on' : String(body[k]);
     }
     store.save(db);
     return db.settings;
@@ -534,6 +547,12 @@ async function handleRequest(req, res) {
     }
     return;
   }
+  // Lista de modelos 3D opcionales (monstruos realistas en public/models/monstruos/*.glb)
+  if (url.pathname === '/models/lista.json') {
+    const dir = path.join(PUBLIC_DIR, 'models', 'monstruos');
+    const list = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.glb')).map((f) => f.replace(/\.glb$/, '')) : [];
+    return json(res, 200, list);
+  }
   // Archivos estáticos del panel, del juego (/play) y librerías (/vendor)
   let root = PUBLIC_DIR;
   let rel = url.pathname === '/' ? 'index.html' : url.pathname;
@@ -582,7 +601,7 @@ function onSpectator(ws) {
   const s = activeSession();
   const room = s && rooms.get(s.id);
   ws.send(JSON.stringify({ type: 'hello', leaderboard: leaderboard(startOfDay()), arena: { w: db.settings.arenaWidthM, l: db.settings.arenaLengthM }, arenaName: db.settings.arenaName }));
-  if (room) ws.send(JSON.stringify(room.initMessage()));
+  if (room && tvAllowed(s)) ws.send(JSON.stringify(room.initMessage()));
   ws.on('close', () => spectators.delete(ws));
 }
 
@@ -590,7 +609,7 @@ function onSpectator(ws) {
 setInterval(() => {
   if (!spectators.size) return;
   const s = activeSession();
-  const msg = JSON.stringify({ type: 'tv', leaderboard: leaderboard(startOfDay()), queue: db.sessions.filter((x) => x.state === 'pending').map((x) => x.customer), active: s ? { customer: s.customer, remaining: position(s).remaining } : null, game: s && rooms.get(s.id) ? rooms.get(s.id).gameId : null });
+  const msg = JSON.stringify({ type: 'tv', leaderboard: leaderboard(startOfDay()), queue: db.sessions.filter((x) => x.state === 'pending').map((x) => x.customer), active: s ? { customer: s.customer, remaining: position(s).remaining, adult: !!s.adult } : null, game: s && rooms.get(s.id) ? rooms.get(s.id).gameId : null, hideGame: !!(s && s.adult && db.settings.tvHideAdult) });
   spectators.forEach((ws) => ws.readyState === 1 && ws.send(msg));
 }, 2000);
 

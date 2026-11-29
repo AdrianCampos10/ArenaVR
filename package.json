@@ -6,9 +6,10 @@
   "scripts": {
     "start": "node server/index.js",
     "sim": "node tools/simulate-headset.js",
-    "test": "node tools/games-test.js && node tools/themes-test.js && node tools/smoke-test.js",
+    "test": "node tools/games-test.js && node tools/themes-test.js && node tools/smoke-test.js && node tools/adult-test.js",
     "test:xr": "node tools/xr-test.js",
-    "test:visual": "node tools/visual-test.js"
+    "test:visual": "node tools/visual-test.js",
+    "test:long": "node tools/long-session-test.js"
   },
   "license": "UNLICENSED",
   "private": true,
