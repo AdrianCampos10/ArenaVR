@@ -126,9 +126,17 @@ export class Engine {
     this.renderer.xr.setFramebufferScaleFactor(this.lowSpec ? 0.8 : 1);
     await this.renderer.xr.setSession(session);
     this.mode = 'xr';
-    this.setupControllers();
+    if (!this.controllers) this.setupControllers();
     this.updateEnvVisibility();
-    session.addEventListener('end', () => location.reload());
+    // El Quest cierra la sesión VR al quitarse el visor, entrar en reposo o pulsar el botón Meta
+    // (muy común durante una pausa). No recargamos: el juego sigue cargado y main.js muestra
+    // un botón para volver a entrar (WebXR exige un toque del usuario para iniciar la sesión).
+    session.addEventListener('end', () => {
+      this.triggerHeld = false;
+      this.setShield?.(false);
+      if (this.onXREnd) this.onXREnd();
+      else location.reload();
+    });
   }
 
   startDesktop() {

@@ -146,6 +146,7 @@ function onMessage(m) {
       engine.canFire = true;
       $('#pauseScreen').hidden = true;
       engine.bannerT = 0.01;
+      if (!$('#overlay').classList.contains('hidden') && engine.mode === 'xr') $('#hint').textContent = '¡El juego continúa! Toca para volver.';
       break;
     case 'warn':
       engine.showBanner(m.message, '#ffb547', 3);
@@ -392,6 +393,14 @@ async function start(kind) {
   }
 }
 
+// Si el Quest cerró la sesión VR (visor quitado, reposo, botón Meta), vuelve a la pantalla
+// de inicio con un botón grande para regresar al mismo juego, sin recargar la página.
+engine.onXREnd = () => {
+  $('#overlay').classList.remove('hidden');
+  $('#enterXR').hidden = false;
+  $('#enterXR').textContent = 'Volver al juego';
+  $('#hint').textContent = paused ? 'La sesión está en pausa. Entra y espera a que el operador la reanude.' : 'Saliste de la realidad virtual. Toca para volver al juego.';
+};
 $('#enterXR').onclick = () => start('xr');
 $('#enterDesktop').onclick = () => start(isTV ? 'tv' : 'desktop');
 setupEntry();

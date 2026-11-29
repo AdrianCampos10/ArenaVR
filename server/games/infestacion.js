@@ -55,25 +55,42 @@ module.exports = {
       });
     }
 
+    // Hitboxes calculadas con las mismas medidas del modelo del cliente
+    // (public/play/js/monsters.js): torso a 0.95·s del piso, inclinado 0.28 rad hacia adelante.
+    const LEAN = 0.28;
+    const tilt = (y, z) => [y * Math.cos(LEAN) - z * Math.sin(LEAN), y * Math.sin(LEAN) + z * Math.cos(LEAN)];
     function parts(e) {
-      const K = KINDS[e.kind];
-      const h = K.head;
       const fwd = [Math.sin(e.yaw), 0, Math.cos(e.yaw)];
       const right = [Math.cos(e.yaw), 0, -Math.sin(e.yaw)];
       const at = (up, side, fw) => [e.p[0] + right[0] * side + fwd[0] * fw, up, e.p[2] + right[2] * side + fwd[2] * fw];
-      const s = e.kind === 'bruto' ? 1.5 : 1;
       if (e.kind === 'corredor') {
         return [
-          { part: 'head', c: at(h, 0, 0.35), r: 0.13 },
-          { part: 'torso', c: at(0.45, 0, 0), r: 0.28 },
-        ];
+          { part: 'head', c: at(0.51, 0, 0.4), r: 0.15 },
+          { part: 'torso', c: at(0.45, 0, 0.15), r: 0.26 },
+          { part: 'torso', c: at(0.45, 0, -0.2), r: 0.24 },
+        ].filter((x) => !e.lost.includes(x.part));
       }
+      const s = e.kind === 'bruto' ? 1.45 : 1;
+      const base = 0.95 * s;
+      // punto del torso (y, z locales) -> mundo
+      const torsoAt = (y, z, side = 0) => {
+        const [ty, tz] = tilt(y, z);
+        return at(base + ty, side, tz);
+      };
+      const head = torsoAt(0.79 * s, 0.08 * s);
+      const chest = torsoAt(0.32 * s, 0);
+      // brazos estirados hacia adelante: brazo y antebrazo (el bruto los tiene 1.3 veces más largos)
+      const f = e.kind === 'bruto' ? 1.3 : 1;
+      const arm = (side) => [
+        [0.51 * s, 0.3 * s * f],
+        [0.45 * s, 0.6 * s * f],
+      ].map(([y, z]) => ({ c: torsoAt(y, z, side * 0.22 * s), r: 0.12 * s }));
       return [
-        { part: 'head', c: at(h, 0, 0.05), r: 0.13 * s },
-        { part: 'torso', c: at(h - 0.5 * s, 0, 0), r: 0.25 * s },
-        { part: 'armL', c: at(h - 0.45 * s, -0.28 * s, 0.25), r: 0.1 * s },
-        { part: 'armR', c: at(h - 0.45 * s, 0.28 * s, 0.25), r: 0.1 * s },
-        { part: 'legs', c: at(h - 1.15 * s, 0, 0), r: 0.22 * s },
+        { part: 'head', c: head, r: 0.14 * (e.kind === 'bruto' ? s * 0.75 : 1) },
+        { part: 'torso', c: chest, r: (e.kind === 'escupidor' ? 0.3 : 0.26) * s },
+        ...arm(-1).map((x) => ({ part: 'armL', ...x })),
+        ...arm(1).map((x) => ({ part: 'armR', ...x })),
+        { part: 'legs', c: at(0.47 * s, 0, 0), r: 0.24 * s },
       ].filter((x) => !e.lost.includes(x.part));
     }
 
@@ -252,7 +269,7 @@ module.exports = {
           }
         }
         if (!best) return null;
-        return [best.p[0], KINDS[best.kind].head - 0.4, best.p[2]];
+        return parts(best).find((x) => x.part === 'torso').c;
       },
       playerExtras(p) {
         return { hp: Math.max(0, Math.round(p.hp)), dn: p.down > 0 ? 1 : 0, ...W.armsExtras(p) };
