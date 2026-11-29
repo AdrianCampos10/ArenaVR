@@ -15,11 +15,8 @@ const DEFAULTS = {
     lobbyMinutes: 1, // pausa entre juegos de la playlist
     warnSecondsBefore: 60,
   },
-  games: [
-    { id: 'laser-tag', name: 'Laser Tag MR', scene: 'LaserTag', minPlayers: 2, maxPlayers: 4 },
-    { id: 'zombies', name: 'Zombies Coop', scene: 'Zombies', minPlayers: 1, maxPlayers: 4 },
-    { id: 'party', name: 'Party Minijuegos', scene: 'Party', minPlayers: 2, maxPlayers: 4 },
-  ],
+  games: [], // se llena con el catálogo de server/games
+  scores: [],
   sessions: [],
 };
 
@@ -30,6 +27,7 @@ function load() {
       settings: { ...DEFAULTS.settings, ...raw.settings },
       games: raw.games || DEFAULTS.games,
       sessions: raw.sessions || [],
+      scores: raw.scores || [],
     };
   } catch {
     return JSON.parse(JSON.stringify(DEFAULTS));

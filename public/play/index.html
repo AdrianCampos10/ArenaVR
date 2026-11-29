@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <title>Arena VR · Juego</title>
+  <link rel="stylesheet" href="/play/play.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/build/three.module.js",
+        "three/addons/": "/vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="overlay">
+    <div class="box">
+      <div class="logo">ARENA<span>VR</span></div>
+      <p id="status">Conectando con la arena…</p>
+      <div id="who"></div>
+      <div class="buttons">
+        <button id="enterXR" class="primary" hidden>Entrar a la arena</button>
+        <button id="enterDesktop">Modo escritorio (pruebas)</button>
+      </div>
+      <details>
+        <summary>Opciones del visor</summary>
+        <label><input type="checkbox" id="optVR" /> Usar mundo virtual completo (sin passthrough)</label>
+        <label><input type="checkbox" id="optLeft" /> Blaster en la mano izquierda</label>
+        <label>ID del visor <input id="optId" maxlength="20" /></label>
+        <button id="optSave">Guardar</button>
+      </details>
+      <p class="hint" id="hint"></p>
+    </div>
+  </div>
+  <div id="pauseScreen" hidden>EN PAUSA</div>
+  <script type="module" src="/play/js/main.js"></script>
+</body>
+</html>

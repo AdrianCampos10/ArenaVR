@@ -8,6 +8,7 @@ const assert = require('assert');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-'));
 process.env.DATA_FILE = path.join(tmp, 'db.json');
 process.env.PORT = '18080';
+process.env.NO_HTTPS = '1';
 const WebSocket = require('ws');
 const { server } = require('../server/index.js');
 
@@ -32,15 +33,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await wait(200);
 
   // Capacidad: 2.5 x 5 / 3 = 4 jugadores
-  let r = await post('/api/sessions', { customer: 'X', players: 5, playlist: [{ gameId: 'zombies', minutes: 1 }] });
+  let r = await post('/api/sessions', { customer: 'X', players: 5, playlist: [{ gameId: 'robots', minutes: 1 }] });
   assert.strictEqual(r.status, 400, 'debe rechazar más jugadores que la capacidad');
 
   r = await post('/api/sessions', {
     customer: 'Prueba',
     headsetIds: ['Q1', 'Q2'],
     playlist: [
-      { gameId: 'laser-tag', minutes: 0.05 },
-      { gameId: 'party', minutes: 0.05 },
+      { gameId: 'burbujas', minutes: 0.05 },
+      { gameId: 'pintura', minutes: 0.05 },
     ],
   });
   assert.strictEqual(r.status, 200, JSON.stringify(r.data));
@@ -49,7 +50,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   r = await post(`/api/sessions/${id}/start`);
   assert.strictEqual(r.status, 200, JSON.stringify(r.data));
-  r = await post('/api/sessions', { customer: 'Y', headsetIds: ['Q1'], playlist: [{ gameId: 'zombies', minutes: 1 }] });
+  r = await post('/api/sessions', { customer: 'Y', headsetIds: ['Q1'], playlist: [{ gameId: 'robots', minutes: 1 }] });
   r = await post(`/api/sessions/${r.data.id}/start`);
   assert.strictEqual(r.status, 409, 'no deben correr dos sesiones a la vez en la arena');
 
@@ -57,7 +58,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const types = a.msgs.map((m) => m.type).filter((t) => t !== 'time');
   console.log('Mensajes al visor Q1:', types.join(' -> '));
   const launches = a.msgs.filter((m) => m.type === 'launch').map((m) => m.gameId);
-  assert.deepStrictEqual(launches, ['laser-tag', 'party']);
+  assert.deepStrictEqual(launches, ['burbujas', 'pintura']);
   assert.ok(types.includes('lobby'), 'debe haber lobby entre juegos');
   assert.ok(types.includes('warn'), 'debe avisar antes del final');
   assert.strictEqual(types[types.length - 1], 'end', 'debe terminar la sesión');

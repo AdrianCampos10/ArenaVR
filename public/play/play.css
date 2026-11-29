@@ -1,0 +1,19 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #05060d; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #eef; }
+canvas { display: block; }
+#overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 30%, rgba(40, 50, 120, 0.85), rgba(5, 6, 13, 0.95)); z-index: 10; }
+#overlay.hidden { display: none; }
+.box { width: min(440px, 90vw); text-align: center; }
+.logo { font-size: 48px; font-weight: 900; letter-spacing: 4px; }
+.logo span { color: #5bf0ff; margin-left: 6px; }
+#status { color: #aab; min-height: 1.4em; }
+#who { font-size: 20px; margin: 10px 0 18px; }
+.buttons { display: flex; flex-direction: column; gap: 10px; }
+button { font-size: 18px; padding: 14px; border-radius: 12px; border: 1px solid #334; background: #1a1f3a; color: #eef; cursor: pointer; }
+button.primary { background: linear-gradient(90deg, #ff6a3d, #ff2d87); border: 0; font-weight: 800; font-size: 22px; }
+details { margin-top: 18px; text-align: left; color: #aab; }
+details label { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+details input[type='text'], details input:not([type]) { flex: 1; padding: 6px; border-radius: 6px; border: 1px solid #334; background: #0b0e1e; color: #eef; }
+details button { font-size: 14px; padding: 8px; }
+.hint { color: #889; font-size: 13px; margin-top: 16px; }
+#pauseScreen[hidden] { display: none; }
+#pauseScreen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 64px; font-weight: 900; background: rgba(0, 0, 0, 0.6); z-index: 5; pointer-events: none; }

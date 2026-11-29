@@ -1,16 +1,23 @@
 {
   "name": "arena-vr-control",
   "version": "0.1.0",
-  "description": "Servidor de control para arena VR co-ubicada con Meta Quest: sesiones con tiempo limitado, playlists, cobro y reportes.",
+  "description": "Arena VR co-ubicada para Meta Quest: servidor de control, 4 juegos WebXR (niños a adultos), cobro y blasters impresos en 3D.",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
     "sim": "node tools/simulate-headset.js",
-    "test": "node tools/smoke-test.js"
+    "test": "node tools/games-test.js && node tools/smoke-test.js",
+    "test:xr": "node tools/xr-test.js",
+    "test:visual": "node tools/visual-test.js"
   },
   "license": "UNLICENSED",
   "private": true,
   "dependencies": {
+    "selfsigned": "^5.5.0",
+    "three": "^0.187.0",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "iwer": "^2.8.0"
   }
 }

@@ -8,13 +8,28 @@ const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const store = require('./store');
+const games = require('./games');
 
 const PORT = Number(process.env.PORT || 8080);
 const ADMIN_PIN = process.env.ADMIN_PIN || ''; // vacío = sin PIN (solo para pruebas)
 const HEADSET_KEY = process.env.HEADSET_KEY || ''; // vacío = cualquier visor puede conectarse
+const HTTPS_PORT = Number(process.env.HTTPS_PORT || 8443); // WebXR exige HTTPS en el Quest
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const STATIC_ROOTS = {
+  '/vendor/three/': path.join(__dirname, '..', 'node_modules', 'three'),
+  '/vendor/iwer/': path.join(__dirname, '..', 'node_modules', 'iwer', 'build'),
+};
 
 const db = store.load();
+// Asegura que los juegos web incluidos estén en el catálogo.
+for (const g of games.catalog) {
+  const i = db.games.findIndex((x) => x.id === g.id);
+  if (i >= 0) db.games[i] = { ...db.games[i], ...g };
+  else db.games.push(g);
+}
+db.scores = db.scores || [];
+const rooms = new Map(); // sessionId -> Room
+const spectators = new Set();
 const headsets = new Map(); // id -> { id, name, battery, connected, lastSeen, ws, segmentKey }
 
 // ---------- utilidades ----------
@@ -90,8 +105,76 @@ function segmentMessage(session, pos) {
   return { type: 'launch', sessionId: session.id, gameId: g.id, gameName: g.name, scene: g.scene, seconds: pos.segRemaining };
 }
 
+// Crea / destruye la sala de juego cuando la sesión cambia de segmento.
+function syncRoom(session, pos) {
+  const key = `${session.id}:${pos.index}`;
+  if (session.roomKey === key) return;
+  session.roomKey = key;
+  closeRoom(session);
+  if (!pos.seg || pos.seg.kind !== 'game' || !games.byId[pos.seg.gameId]) return;
+  const players = session.headsetIds.map((id) => ({ id, name: (session.names && session.names[id]) || headsets.get(id)?.name || id }));
+  const room = games.createRoom({
+    gameId: pos.seg.gameId,
+    players,
+    duration: pos.segRemaining,
+    arena: { w: db.settings.arenaWidthM, l: db.settings.arenaLengthM },
+    send: (to, msg, except) => roomSend(session, to, msg, except),
+    bots: session.bots != null && session.bots !== '' ? Number(session.bots) : undefined,
+  });
+  room.sessionId = session.id;
+  room.paused = session.state === 'paused';
+  rooms.set(session.id, room);
+  const init = JSON.stringify(room.initMessage()); // los visores lo reciben en syncHeadsets
+  spectators.forEach((ws) => ws.readyState === 1 && ws.send(init));
+}
+
+function closeRoom(session) {
+  const room = rooms.get(session.id);
+  if (!room) return;
+  rooms.delete(session.id);
+  if (room.results) saveResults(session, room);
+}
+
+function roomSend(session, to, msg, except) {
+  if (msg.type === 'fx' && msg.k === 'results') {
+    const room = rooms.get(session.id);
+    if (room) saveResults(session, room);
+  }
+  const raw = JSON.stringify(msg);
+  const targets = to ? [to] : session.headsetIds;
+  targets.forEach((id) => {
+    if (id === except) return;
+    const h = headsets.get(id);
+    if (h && h.ws && h.ws.readyState === 1) h.ws.send(raw);
+  });
+  if (!to) spectators.forEach((ws) => ws.readyState === 1 && ws.send(raw));
+}
+
+function saveResults(session, room) {
+  if (room.saved || !room.results) return;
+  room.saved = true;
+  session.results = session.results || [];
+  session.results.push({ gameId: room.gameId, at: now(), ranking: room.results.ranking, title: room.results.title });
+  room.results.ranking
+    .filter((r) => !r.bot)
+    .forEach((r) => db.scores.push({ gameId: room.gameId, name: r.name, score: r.score, at: now(), sessionId: session.id }));
+  if (db.scores.length > 5000) db.scores = db.scores.slice(-5000);
+  store.save(db);
+}
+
+function leaderboard(from) {
+  const out = {};
+  for (const s of db.scores) {
+    if (s.at < from) continue;
+    (out[s.gameId] = out[s.gameId] || []).push(s);
+  }
+  for (const k of Object.keys(out)) out[k] = out[k].sort((a, b) => b.score - a.score).slice(0, 5).map(({ name, score }) => ({ name, score }));
+  return out;
+}
+
 // Manda a cada visor el segmento actual si aún no lo tiene (sirve también al reconectar).
 function syncHeadsets(session, pos) {
+  syncRoom(session, pos);
   const key = `${session.id}:${pos.index}`;
   session.headsetIds.forEach((id) => {
     const h = headsets.get(id);
@@ -99,6 +182,8 @@ function syncHeadsets(session, pos) {
     if (h.segmentKey !== key) {
       h.segmentKey = key;
       sendHeadset(id, segmentMessage(session, pos));
+      const room = rooms.get(session.id);
+      if (room) sendHeadset(id, room.initMessage());
     }
   });
 }
@@ -127,7 +212,16 @@ function publicState() {
       }),
     activeSessionId: active ? active.id : null,
     today: report(startOfDay(), now()),
+    leaderboard: leaderboard(startOfDay()),
+    net: { ips: localIps(), port: PORT, httpsPort: HTTPS_PORT },
   };
+}
+
+function localIps() {
+  return Object.values(require('os').networkInterfaces())
+    .flat()
+    .filter((i) => i && i.family === 'IPv4' && !i.internal)
+    .map((i) => i.address);
 }
 
 function broadcastPanels() {
@@ -184,7 +278,23 @@ setInterval(() => {
   broadcastPanels();
 }, 1000);
 
+// Bucle de juego a 30 Hz para las salas activas.
+let lastGameTick = now();
+setInterval(() => {
+  const t = now();
+  const dt = Math.min(0.1, (t - lastGameTick) / 1000);
+  lastGameTick = t;
+  for (const room of rooms.values()) {
+    try {
+      room.tick(dt);
+    } catch (e) {
+      console.error('[juego] error en la sala', room.gameId, e);
+    }
+  }
+}, 1000 / 30);
+
 function endSession(s, reason) {
+  closeRoom(s);
   s.state = 'ended';
   s.endedAt = now();
   s.endReason = reason;
@@ -244,6 +354,8 @@ const actions = {
       state: 'pending',
       elapsedMs: 0,
       warned: false,
+      names: body.names && typeof body.names === 'object' ? Object.fromEntries(Object.entries(body.names).map(([k, v]) => [k, String(v).slice(0, 20)])) : {},
+      bots: body.bots != null && body.bots !== '' ? Math.max(0, Math.min(3, Number(body.bots) || 0)) : null,
       paid: Boolean(body.paid),
       paymentMethod: body.paymentMethod || null,
       createdAt: now(),
@@ -269,12 +381,14 @@ const actions = {
   pause(s) {
     if (s.state !== 'running') throw new ApiError(400, 'La sesión no está corriendo');
     s.state = 'paused';
+    if (rooms.get(s.id)) rooms.get(s.id).paused = true;
     sendSession(s, { type: 'pause' });
   },
 
   resume(s) {
     if (s.state !== 'paused') throw new ApiError(400, 'La sesión no está en pausa');
     s.state = 'running';
+    if (rooms.get(s.id)) rooms.get(s.id).paused = false;
     sendSession(s, { type: 'resume' });
   },
 
@@ -296,6 +410,11 @@ const actions = {
     s.price = Math.round((s.price + extra) * 100) / 100;
     s.paid = false; // queda saldo por cobrar
     s.warned = false;
+    const room = rooms.get(s.id);
+    if (room && s.playlist.length && room.gameId === s.playlist[s.playlist.length - 1].gameId) {
+      room.duration += minutes * 60;
+      if (room.phase === 'results') room.phase = 'play';
+    }
     // Fuerza a reenviar el segmento con el nuevo tiempo.
     s.headsetIds.forEach((id) => headsets.get(id) && (headsets.get(id).segmentKey = null));
   },
@@ -330,7 +449,7 @@ function json(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.stl': 'model/stl', '.wasm': 'application/wasm' };
 
 async function handleApi(req, res, url) {
   if (ADMIN_PIN && req.headers['x-admin-pin'] !== ADMIN_PIN) throw new ApiError(401, 'PIN incorrecto');
@@ -401,7 +520,7 @@ async function handleApi(req, res, url) {
   throw new ApiError(404, 'Ruta no encontrada');
 }
 
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) {
     try {
@@ -411,20 +530,32 @@ const server = http.createServer(async (req, res) => {
     }
     return;
   }
-  // Archivos estáticos del panel
-  const file = path.normalize(path.join(PUBLIC_DIR, url.pathname === '/' ? 'index.html' : url.pathname));
-  if (!file.startsWith(PUBLIC_DIR)) return json(res, 403, { error: 'forbidden' });
+  // Archivos estáticos del panel, del juego (/play) y librerías (/vendor)
+  let root = PUBLIC_DIR;
+  let rel = url.pathname === '/' ? 'index.html' : url.pathname;
+  if (rel === '/play' || rel === '/play/') rel = '/play/index.html';
+  if (rel === '/tv' || rel === '/tv/') rel = '/play/index.html';
+  for (const [prefix, dir] of Object.entries(STATIC_ROOTS)) {
+    if (rel.startsWith(prefix)) {
+      root = dir;
+      rel = rel.slice(prefix.length);
+    }
+  }
+  const file = path.normalize(path.join(root, decodeURIComponent(rel)));
+  if (!file.startsWith(root)) return json(res, 403, { error: 'forbidden' });
   fs.readFile(file, (err, data) => {
     if (err) return json(res, 404, { error: 'not found' });
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);
   });
-});
+}
+
+const server = http.createServer(handleRequest);
 
 // ---------- WebSocket ----------
 const wss = new WebSocketServer({ noServer: true });
 
-server.on('upgrade', (req, socket, head) => {
+function handleUpgrade(req, socket, head) {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/ws/panel') {
     if (ADMIN_PIN && url.searchParams.get('pin') !== ADMIN_PIN) return socket.destroy();
@@ -435,8 +566,29 @@ server.on('upgrade', (req, socket, head) => {
     if (!id || (HEADSET_KEY && url.searchParams.get('key') !== HEADSET_KEY)) return socket.destroy();
     return wss.handleUpgrade(req, socket, head, (ws) => onHeadset(ws, id));
   }
+  if (url.pathname === '/ws/spectator') {
+    return wss.handleUpgrade(req, socket, head, (ws) => onSpectator(ws));
+  }
   socket.destroy();
-});
+}
+server.on('upgrade', handleUpgrade);
+
+function onSpectator(ws) {
+  spectators.add(ws);
+  const s = activeSession();
+  const room = s && rooms.get(s.id);
+  ws.send(JSON.stringify({ type: 'hello', leaderboard: leaderboard(startOfDay()), arena: { w: db.settings.arenaWidthM, l: db.settings.arenaLengthM }, arenaName: db.settings.arenaName }));
+  if (room) ws.send(JSON.stringify(room.initMessage()));
+  ws.on('close', () => spectators.delete(ws));
+}
+
+// Clientes del modo TV / espectador reciben el ranking periódicamente.
+setInterval(() => {
+  if (!spectators.size) return;
+  const s = activeSession();
+  const msg = JSON.stringify({ type: 'tv', leaderboard: leaderboard(startOfDay()), queue: db.sessions.filter((x) => x.state === 'pending').map((x) => x.customer), active: s ? { customer: s.customer, remaining: position(s).remaining } : null, game: s && rooms.get(s.id) ? rooms.get(s.id).gameId : null });
+  spectators.forEach((ws) => ws.readyState === 1 && ws.send(msg));
+}, 2000);
 
 function onPanel(ws) {
   panels.add(ws);
@@ -458,6 +610,7 @@ function onHeadset(ws, id) {
     sendHeadset(id, { type: 'assign', sessionId: s.id, customer: s.customer, totalSeconds: totalSec(s) });
     syncHeadsets(s, position(s));
     if (s.state === 'paused') sendHeadset(id, { type: 'pause' });
+    sendHeadset(id, { type: 'me', id, name: (s.names && s.names[id]) || h.name });
   } else {
     sendHeadset(id, { type: 'idle' });
   }
@@ -470,6 +623,12 @@ function onHeadset(ws, id) {
       return;
     }
     h.lastSeen = now();
+    if (msg.type === 'pose' || msg.type === 'shoot' || msg.type === 'shield') {
+      const s = activeSession();
+      const room = s && rooms.get(s.id);
+      if (room && s.headsetIds.includes(id)) room.onMessage(id, msg);
+      return;
+    }
     if (msg.type === 'hello' || msg.type === 'status') {
       if (msg.name && h.name === h.id) h.name = String(msg.name).slice(0, 40);
       if (msg.battery != null) h.battery = Number(msg.battery);
@@ -485,13 +644,37 @@ function onHeadset(ws, id) {
   });
 }
 
+// HTTPS con certificado autofirmado (se genera una vez y se guarda en data/).
+async function startHttps() {
+  if (process.env.NO_HTTPS) return;
+  const dir = path.dirname(store.DATA_FILE);
+  const keyFile = path.join(dir, 'arena-key.pem');
+  const certFile = path.join(dir, 'arena-cert.pem');
+  try {
+    if (!fs.existsSync(keyFile) || !fs.existsSync(certFile)) {
+      const selfsigned = require('selfsigned');
+      const pems = await selfsigned.generate([{ name: 'commonName', value: 'arena-vr.local' }], { days: 3650, keySize: 2048 });
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(keyFile, pems.private);
+      fs.writeFileSync(certFile, pems.cert);
+    }
+    const https = require('https');
+    const secure = https.createServer({ key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile) }, handleRequest);
+    secure.on('upgrade', handleUpgrade);
+    secure.listen(HTTPS_PORT, () => console.log(`  HTTPS (para los Quest): https://<IP>:${HTTPS_PORT}/play`));
+  } catch (e) {
+    console.warn('  No se pudo iniciar HTTPS:', e.message);
+  }
+}
+startHttps();
+
 server.listen(PORT, () => {
   const ips = Object.values(require('os').networkInterfaces())
     .flat()
     .filter((i) => i && i.family === 'IPv4' && !i.internal)
     .map((i) => i.address);
   console.log(`Arena VR lista en http://localhost:${PORT}`);
-  ips.forEach((ip) => console.log(`  Panel en la red local: http://${ip}:${PORT}   Visores: ws://${ip}:${PORT}/ws/headset?id=QUEST-01`));
+  ips.forEach((ip) => console.log(`  Panel: http://${ip}:${PORT}   Juego en el Quest: https://${ip}:${HTTPS_PORT}/play   TV: http://${ip}:${PORT}/tv`));
   if (!ADMIN_PIN) console.log('  Aviso: sin ADMIN_PIN, cualquiera en la red puede usar el panel.');
 });
 

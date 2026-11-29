@@ -5,6 +5,13 @@ let pin = localStorage.getItem('arenaPin') || '';
 let playlist = [];
 let settingsRendered = false;
 let lastHeadsetIds = '';
+const playerNames = {};
+const PRESETS = [
+  { name: 'Peques 15 min', items: [['burbujas', 7], ['pintura', 7]] },
+  { name: 'Familia 20 min', items: [['pintura', 8], ['robots', 10]] },
+  { name: 'Adultos 25 min', items: [['robots', 10], ['duelo', 12]] },
+  { name: 'Todo 30 min', items: [['burbujas', 5], ['pintura', 7], ['robots', 8], ['duelo', 7]] },
+];
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => (state ? state.settings.currency + ' ' : '$') + Number(n || 0).toFixed(2);
@@ -65,12 +72,14 @@ function render() {
   $('#kpiSessions').textContent = state.today.sessions;
 
   renderHeadsets();
+  renderLinks();
+  renderLeaderboard();
   renderActive();
   renderSessions();
   renderGames();
   if (!settingsRendered) renderSettings();
   if (!playlist.length && state.games.length) {
-    playlist.push({ gameId: state.games[0].id, minutes: 15 });
+    playlist.push({ gameId: state.games[0].id, minutes: 10 });
     renderPlaylist();
   }
   renderQuote();
@@ -102,6 +111,36 @@ function renderHeadsets() {
         )
         .join('') || '<span class="muted small">Conecta visores para asignarlos.</span>';
   }
+}
+
+function renderLinks() {
+  const n = state.net;
+  if (!n) return;
+  const key = JSON.stringify(n);
+  if (renderLinks.last === key) return;
+  renderLinks.last = key;
+  const ip = n.ips[0] || location.hostname;
+  $('#links').innerHTML = `En cada Quest abre <code>https://${esc(ip)}:${n.httpsPort}/play</code> ·
+    <a href="/tv?auto=1" target="_blank">Abrir pantalla de TV</a> ·
+    <a href="/play/?desktop=1" target="_blank">Probar en esta compu</a>`;
+}
+
+function renderLeaderboard() {
+  const lb = state.leaderboard || {};
+  $('#leaderboard').innerHTML =
+    Object.entries(lb)
+      .map(([g, list]) => `<div><b>${esc(gameName(g))}</b><ol>${list.map((r) => `<li>${esc(r.name)} — ${r.score}</li>`).join('')}</ol></div>`)
+      .join('') || '<p class="muted">Aún no hay partidas hoy.</p>';
+}
+
+function renderNames() {
+  const ids = selectedHeadsets();
+  $('#names').innerHTML = ids
+    .map((id) => {
+      const h = state.headsets.find((x) => x.id === id);
+      return `<label>${esc(h ? h.name : id)}<input data-name="${esc(id)}" placeholder="Nombre del jugador" value="${esc(playerNames[id] || '')}" maxlength="20" /></label>`;
+    })
+    .join('');
 }
 
 function renderActive() {
@@ -162,7 +201,7 @@ function renderPlaylist() {
   $('#playlist').innerHTML = playlist
     .map(
       (it, i) => `<div class="row item">
-        <select data-i="${i}" data-k="gameId">${state.games.map((g) => `<option value="${esc(g.id)}" ${g.id === it.gameId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
+        <select data-i="${i}" data-k="gameId">${state.games.map((g) => `<option value="${esc(g.id)}" ${g.id === it.gameId ? 'selected' : ''}>${esc(g.name)}${g.minAge ? ` (${g.minAge}+)` : ''}</option>`).join('')}</select>
         <input data-i="${i}" data-k="minutes" type="number" min="1" max="180" value="${it.minutes}" /> <span>min</span>
         <button type="button" class="ghost tiny" data-remove="${i}">✕</button>
       </div>`
@@ -186,9 +225,18 @@ function renderQuote() {
 }
 
 function renderGames() {
-  $('#games').innerHTML = state.games
-    .map((g) => `<li><span><b>${esc(g.name)}</b> <small class="muted">escena: ${esc(g.scene)} · ${g.minPlayers}-${g.maxPlayers} jug.</small></span><button class="ghost tiny" data-delgame="${esc(g.id)}">Eliminar</button></li>`)
-    .join('');
+  const key = JSON.stringify(state.games);
+  if (renderGames.last !== key) {
+    renderGames.last = key;
+    $('#games').innerHTML = state.games
+      .map(
+        (g) => `<li><span><b>${esc(g.name)}</b>${g.minAge ? `<span class="age">${g.minAge}+</span>` : ''}<br><small class="muted">${esc(g.description || `escena: ${g.scene}`)} · ${g.minPlayers}-${g.maxPlayers} jug.</small></span>${g.client === 'web' ? '' : `<button class="ghost tiny" data-delgame="${esc(g.id)}">Eliminar</button>`}</li>`
+      )
+      .join('');
+    $('#presets').innerHTML = PRESETS.filter((p) => p.items.every(([id]) => state.games.some((g) => g.id === id)))
+      .map((p, i) => `<span class="chip preset" data-preset="${i}">${esc(p.name)}</span>`)
+      .join('');
+  }
 }
 
 function renderSettings() {
@@ -218,6 +266,11 @@ document.addEventListener('click', async (e) => {
       if (t.dataset.act === 'stop' && !confirm('¿Terminar / cancelar esta sesión?')) return;
       await api('POST', `/api/sessions/${t.dataset.id}/${t.dataset.act}`, body);
     }
+    if (t.dataset.preset != null) {
+      playlist = PRESETS[Number(t.dataset.preset)].items.map(([gameId, minutes]) => ({ gameId, minutes }));
+      renderPlaylist();
+      renderQuote();
+    }
     if (t.dataset.identify) await api('POST', `/api/headsets/${t.dataset.identify}/identify`);
     if (t.dataset.remove != null) {
       playlist.splice(Number(t.dataset.remove), 1);
@@ -242,7 +295,13 @@ $('#playlist').addEventListener('input', (e) => {
   playlist[i][k] = k === 'minutes' ? Number(e.target.value) : e.target.value;
   renderQuote();
 });
-$('#headsetPick').addEventListener('change', renderQuote);
+$('#headsetPick').addEventListener('change', () => {
+  renderQuote();
+  renderNames();
+});
+$('#names').addEventListener('input', (e) => {
+  if (e.target.dataset.name) playerNames[e.target.dataset.name] = e.target.value;
+});
 
 $('#newSession').onsubmit = async (e) => {
   e.preventDefault();
@@ -254,6 +313,8 @@ $('#newSession').onsubmit = async (e) => {
       customer: f.get('customer') || 'Cliente',
       headsetIds,
       players: headsetIds.length,
+      names: Object.fromEntries(headsetIds.filter((id) => playerNames[id]).map((id) => [id, playerNames[id]])),
+      bots: f.get('bots'),
       playlist,
       price: f.get('price'),
       paid: Boolean(f.get('paymentMethod')),
@@ -261,6 +322,8 @@ $('#newSession').onsubmit = async (e) => {
     });
     e.target.reset();
     document.querySelectorAll('#headsetPick input').forEach((i) => (i.checked = false));
+    headsetIds.forEach((id) => delete playerNames[id]);
+    renderNames();
     renderQuote();
   } catch (err) {
     $('#formError').textContent = err.message;
