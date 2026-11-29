@@ -58,6 +58,8 @@ tr.running td, tr.paused td { background: rgba(91, 140, 255, 0.08); }
 .tag.ok { background: rgba(46, 204, 143, 0.15); color: var(--ok); }
 .active { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
 .grow { flex: 1; min-width: 220px; }
+#changeGame { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(127, 127, 127, 0.25); flex-wrap: wrap; }
+#changeGame[hidden] { display: none; }
 .big { font-size: 56px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .big.warn { color: var(--warn); }
 .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }

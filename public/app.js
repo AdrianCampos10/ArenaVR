@@ -150,6 +150,7 @@ function renderNames() {
 
 function renderActive() {
   const a = state.sessions.find((x) => x.id === state.activeSessionId);
+  renderChangeGame(a);
   if (!a) {
     $('#active').innerHTML = '<p class="muted">No hay sesión activa. Inicia una desde la fila.</p>';
     return;
@@ -174,6 +175,28 @@ function renderActive() {
         <button data-act="stop" data-id="${a.id}" class="danger">Terminar</button>
       </div>
     </div>`;
+}
+
+// Selector "Cambiar juego" para la sesión en curso. Va fuera de #active (que se redibuja
+// cada segundo) y solo se redibuja cuando cambia el juego, para no perder la selección.
+function renderChangeGame(a) {
+  const box = $('#changeGame');
+  const cur = a && a.current;
+  const key = cur ? JSON.stringify([a.id, cur.kind, cur.gameId, a.players, a.adult, state.games.map((g) => g.id)]) : '';
+  if (renderChangeGame.last === key) return;
+  renderChangeGame.last = key;
+  box.hidden = !cur;
+  if (!cur) return (box.innerHTML = '');
+  const options = state.games.filter(
+    (g) => a.players >= g.minPlayers && a.players <= g.maxPlayers && (!(g.minAge >= 18) || a.adult) && !(cur.kind === 'game' && g.id === cur.gameId)
+  );
+  const label = cur.kind === 'lobby' ? 'Cambiar el siguiente juego por' : '¿No le gusta? Cambiar a';
+  box.innerHTML = options.length
+    ? `<span>${label}</span>
+       <select id="changeGameSel">${options.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}${g.minAge ? ` (${g.minAge}+)` : ''}</option>`).join('')}</select>
+       <button type="button" id="changeGameBtn" data-id="${esc(a.id)}">Cambiar juego</button>
+       <small class="muted">Usa el tiempo que le queda al juego actual, sin costo extra.</small>`
+    : '<small class="muted">No hay otros juegos disponibles para este grupo.</small>';
 }
 
 function renderSessions() {
@@ -283,6 +306,12 @@ document.addEventListener('click', async (e) => {
       playlist = PRESETS[Number(t.dataset.preset)].items.map(([gameId, minutes]) => ({ gameId, minutes }));
       renderPlaylist();
       renderQuote();
+    }
+    if (t.id === 'changeGameBtn') {
+      const sel = $('#changeGameSel');
+      const name = sel.options[sel.selectedIndex].text;
+      if (!confirm(`¿Cambiar a ${name}? El juego actual se cerrará en todos los visores.`)) return;
+      await api('POST', `/api/sessions/${t.dataset.id}/changeGame`, { gameId: sel.value });
     }
     if (t.dataset.identify) await api('POST', `/api/headsets/${t.dataset.identify}/identify`);
     if (t.dataset.remove != null) {

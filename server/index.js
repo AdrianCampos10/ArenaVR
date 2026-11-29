@@ -435,6 +435,34 @@ const actions = {
     s.headsetIds.forEach((id) => headsets.get(id) && (headsets.get(id).segmentKey = null));
   },
 
+  // Cambia el juego actual (o el siguiente, si están en el lobby) por otro, sin cobrar extra:
+  // el nuevo juego usa el tiempo que le quedaba a ese tramo.
+  changeGame(s, body) {
+    if (s.state !== 'running' && s.state !== 'paused') throw new ApiError(400, 'La sesión no está en curso');
+    const g = gameById(body.gameId);
+    if (!g) throw new ApiError(400, `Juego desconocido: ${body.gameId}`);
+    if (s.players < g.minPlayers || s.players > g.maxPlayers) {
+      throw new ApiError(400, `${g.name} es para ${g.minPlayers}-${g.maxPlayers} jugadores`);
+    }
+    if (g.minAge >= 18 && !s.adult) throw new ApiError(400, `${g.name} es +18 y esta sesión no es de grupo adulto`);
+    const pos = position(s);
+    if (!pos.seg) throw new ApiError(400, 'La sesión ya terminó');
+    // Índice en la playlist del juego actual (o del siguiente si estamos en lobby).
+    // = cuántos juegos ya pasaron antes del tramo actual.
+    const pi = buildTimeline(s).slice(0, pos.index).filter((x) => x.kind === 'game').length;
+    const item = s.playlist[pi];
+    if (!item) throw new ApiError(400, 'No hay juego que cambiar');
+    if (item.gameId === g.id) throw new ApiError(400, `${g.name} ya es el juego de ese tramo`);
+    item.gameId = g.id;
+    if (pos.seg.kind === 'game') {
+      // Fuerza a recrear la sala y reenviar el juego a los visores.
+      s.roomKey = null;
+      s.headsetIds.forEach((id) => headsets.get(id) && (headsets.get(id).segmentKey = null));
+      syncHeadsets(s, position(s));
+      if (s.state === 'paused') sendSession(s, { type: 'pause' });
+    }
+  },
+
   pay(s, body) {
     s.paid = true;
     s.paymentMethod = body.paymentMethod || 'efectivo';
