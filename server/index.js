@@ -1,0 +1,498 @@
+// Servidor de control de la arena VR.
+// - Panel del operador (web) en http://<ip>:8080
+// - Visores Meta Quest se conectan por WebSocket a ws://<ip>:8080/ws/headset?id=QUEST-01
+// - El servidor es la "fuente de verdad" del tiempo: lanza juegos, avisa y corta la sesión.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+const store = require('./store');
+
+const PORT = Number(process.env.PORT || 8080);
+const ADMIN_PIN = process.env.ADMIN_PIN || ''; // vacío = sin PIN (solo para pruebas)
+const HEADSET_KEY = process.env.HEADSET_KEY || ''; // vacío = cualquier visor puede conectarse
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+
+const db = store.load();
+const headsets = new Map(); // id -> { id, name, battery, connected, lastSeen, ws, segmentKey }
+
+// ---------- utilidades ----------
+const uid = () => crypto.randomBytes(4).toString('hex');
+const now = () => Date.now();
+
+function arenaCapacity() {
+  const s = db.settings;
+  return Math.max(1, Math.floor((s.arenaWidthM * s.arenaLengthM) / s.m2PerPlayer));
+}
+
+function gameById(id) {
+  return db.games.find((g) => g.id === id);
+}
+
+// Una sesión se convierte en una línea de tiempo: juego, lobby, juego, lobby, juego...
+function buildTimeline(session) {
+  const segs = [];
+  session.playlist.forEach((item, i) => {
+    if (i > 0 && db.settings.lobbyMinutes > 0) {
+      segs.push({ kind: 'lobby', sec: Math.round(db.settings.lobbyMinutes * 60) });
+    }
+    segs.push({ kind: 'game', gameId: item.gameId, sec: Math.round(item.minutes * 60) });
+  });
+  return segs;
+}
+
+function totalSec(session) {
+  return buildTimeline(session).reduce((a, s) => a + s.sec, 0);
+}
+
+function billableMinutes(session) {
+  return session.playlist.reduce((a, it) => a + it.minutes, 0);
+}
+
+function computePrice(session) {
+  return Math.round(billableMinutes(session) * db.settings.pricePerMinute * session.players * 100) / 100;
+}
+
+// Dónde va la sesión ahora mismo.
+function position(session) {
+  const segs = buildTimeline(session);
+  const total = segs.reduce((a, s) => a + s.sec, 0);
+  const elapsed = Math.min(session.elapsedMs / 1000, total);
+  let acc = 0;
+  for (let i = 0; i < segs.length; i++) {
+    if (elapsed < acc + segs[i].sec) {
+      return { index: i, seg: segs[i], segRemaining: Math.ceil(acc + segs[i].sec - elapsed), remaining: Math.ceil(total - elapsed), total };
+    }
+    acc += segs[i].sec;
+  }
+  return { index: segs.length, seg: null, segRemaining: 0, remaining: 0, total };
+}
+
+function activeSession() {
+  return db.sessions.find((s) => s.state === 'running' || s.state === 'paused');
+}
+
+// ---------- comunicación con visores ----------
+function sendHeadset(id, msg) {
+  const h = headsets.get(id);
+  if (h && h.ws && h.ws.readyState === 1) h.ws.send(JSON.stringify(msg));
+}
+
+function sendSession(session, msg) {
+  session.headsetIds.forEach((id) => sendHeadset(id, msg));
+}
+
+function segmentMessage(session, pos) {
+  if (!pos.seg) return { type: 'end', sessionId: session.id };
+  if (pos.seg.kind === 'lobby') return { type: 'lobby', sessionId: session.id, seconds: pos.segRemaining };
+  const g = gameById(pos.seg.gameId) || { id: pos.seg.gameId, name: pos.seg.gameId, scene: pos.seg.gameId };
+  return { type: 'launch', sessionId: session.id, gameId: g.id, gameName: g.name, scene: g.scene, seconds: pos.segRemaining };
+}
+
+// Manda a cada visor el segmento actual si aún no lo tiene (sirve también al reconectar).
+function syncHeadsets(session, pos) {
+  const key = `${session.id}:${pos.index}`;
+  session.headsetIds.forEach((id) => {
+    const h = headsets.get(id);
+    if (!h || !h.connected) return;
+    if (h.segmentKey !== key) {
+      h.segmentKey = key;
+      sendHeadset(id, segmentMessage(session, pos));
+    }
+  });
+}
+
+// ---------- panel del operador ----------
+const panels = new Set();
+
+function publicState() {
+  const active = activeSession();
+  return {
+    settings: db.settings,
+    capacity: arenaCapacity(),
+    games: db.games,
+    headsets: [...headsets.values()].map(({ ws, segmentKey, ...h }) => h),
+    sessions: db.sessions
+      .filter((s) => s.state !== 'ended' || now() - (s.endedAt || 0) < 6 * 3600e3)
+      .map((s) => {
+        const pos = position(s);
+        return {
+          ...s,
+          total: pos.total,
+          remaining: s.state === 'pending' ? pos.total : pos.remaining,
+          segRemaining: pos.segRemaining,
+          current: s.state === 'pending' ? null : pos.seg,
+        };
+      }),
+    activeSessionId: active ? active.id : null,
+    today: report(startOfDay(), now()),
+  };
+}
+
+function broadcastPanels() {
+  const msg = JSON.stringify({ type: 'state', state: publicState() });
+  panels.forEach((ws) => ws.readyState === 1 && ws.send(msg));
+}
+
+function startOfDay() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+function report(from, to) {
+  const list = db.sessions.filter((s) => s.createdAt >= from && s.createdAt <= to && s.state !== 'cancelled');
+  const paid = list.filter((s) => s.paid);
+  const byGame = {};
+  list.forEach((s) =>
+    s.playlist.forEach((it) => {
+      byGame[it.gameId] = (byGame[it.gameId] || 0) + it.minutes * s.players;
+    })
+  );
+  return {
+    sessions: list.length,
+    players: list.reduce((a, s) => a + s.players, 0),
+    revenue: paid.reduce((a, s) => a + s.price, 0),
+    pending: list.filter((s) => !s.paid).reduce((a, s) => a + s.price, 0),
+    playerMinutesByGame: byGame,
+  };
+}
+
+// ---------- motor de sesiones (tick cada segundo) ----------
+let lastTick = now();
+setInterval(() => {
+  const t = now();
+  const dt = t - lastTick;
+  lastTick = t;
+  const s = activeSession();
+  if (s && s.state === 'running') {
+    s.elapsedMs += dt;
+    const pos = position(s);
+    if (!pos.seg) {
+      endSession(s, 'time');
+    } else {
+      syncHeadsets(s, pos);
+      if (!s.warned && pos.remaining <= db.settings.warnSecondsBefore) {
+        s.warned = true;
+        sendSession(s, { type: 'warn', message: `Queda ${Math.ceil(pos.remaining / 60)} min`, remaining: pos.remaining });
+      }
+      sendSession(s, { type: 'time', remaining: pos.remaining, segRemaining: pos.segRemaining });
+    }
+    store.save(db);
+  }
+  broadcastPanels();
+}, 1000);
+
+function endSession(s, reason) {
+  s.state = 'ended';
+  s.endedAt = now();
+  s.endReason = reason;
+  sendSession(s, { type: 'end', sessionId: s.id, reason });
+  s.headsetIds.forEach((id) => {
+    const h = headsets.get(id);
+    if (h) h.segmentKey = null;
+  });
+  store.save(db);
+}
+
+// ---------- acciones ----------
+class ApiError extends Error {
+  constructor(status, msg) {
+    super(msg);
+    this.status = status;
+  }
+}
+
+function getSession(id) {
+  const s = db.sessions.find((x) => x.id === id);
+  if (!s) throw new ApiError(404, 'Sesión no encontrada');
+  return s;
+}
+
+function validatePlaylist(playlist, players) {
+  if (!Array.isArray(playlist) || playlist.length === 0) throw new ApiError(400, 'La playlist está vacía');
+  return playlist.map((it) => {
+    const g = gameById(it.gameId);
+    if (!g) throw new ApiError(400, `Juego desconocido: ${it.gameId}`);
+    const minutes = Number(it.minutes);
+    if (!(minutes > 0 && minutes <= 180)) throw new ApiError(400, 'Minutos inválidos');
+    if (players < g.minPlayers || players > g.maxPlayers) {
+      throw new ApiError(400, `${g.name} es para ${g.minPlayers}-${g.maxPlayers} jugadores`);
+    }
+    return { gameId: g.id, minutes };
+  });
+}
+
+const actions = {
+  createSession(body) {
+    const headsetIds = Array.isArray(body.headsetIds) ? [...new Set(body.headsetIds)] : [];
+    const players = Number(body.players || headsetIds.length);
+    if (!(players >= 1)) throw new ApiError(400, 'Número de jugadores inválido');
+    if (players > arenaCapacity()) {
+      throw new ApiError(400, `La arena admite máximo ${arenaCapacity()} jugadores con seguridad`);
+    }
+    if (headsetIds.length && headsetIds.length !== players) {
+      throw new ApiError(400, 'Asigna un visor por jugador');
+    }
+    const session = {
+      id: uid(),
+      customer: String(body.customer || 'Cliente').slice(0, 80),
+      players,
+      headsetIds,
+      playlist: validatePlaylist(body.playlist, players),
+      state: 'pending',
+      elapsedMs: 0,
+      warned: false,
+      paid: Boolean(body.paid),
+      paymentMethod: body.paymentMethod || null,
+      createdAt: now(),
+    };
+    session.price = body.price != null && body.price !== '' ? Number(body.price) : computePrice(session);
+    db.sessions.push(session);
+    store.save(db);
+    return session;
+  },
+
+  start(s) {
+    if (s.state !== 'pending') throw new ApiError(400, 'La sesión ya se inició');
+    if (activeSession()) throw new ApiError(409, 'Ya hay una sesión en la arena');
+    if (!s.headsetIds.length) throw new ApiError(400, 'Asigna visores antes de iniciar');
+    const offline = s.headsetIds.filter((id) => !headsets.get(id)?.connected);
+    if (offline.length) throw new ApiError(409, `Visores desconectados: ${offline.join(', ')}`);
+    s.state = 'running';
+    s.startedAt = now();
+    sendSession(s, { type: 'assign', sessionId: s.id, customer: s.customer, totalSeconds: totalSec(s) });
+    syncHeadsets(s, position(s));
+  },
+
+  pause(s) {
+    if (s.state !== 'running') throw new ApiError(400, 'La sesión no está corriendo');
+    s.state = 'paused';
+    sendSession(s, { type: 'pause' });
+  },
+
+  resume(s) {
+    if (s.state !== 'paused') throw new ApiError(400, 'La sesión no está en pausa');
+    s.state = 'running';
+    sendSession(s, { type: 'resume' });
+  },
+
+  stop(s) {
+    if (s.state === 'pending') {
+      s.state = 'cancelled';
+      return;
+    }
+    if (s.state === 'ended' || s.state === 'cancelled') throw new ApiError(400, 'La sesión ya terminó');
+    endSession(s, 'operator');
+  },
+
+  extend(s, body) {
+    if (s.state === 'ended' || s.state === 'cancelled') throw new ApiError(400, 'La sesión ya terminó');
+    const minutes = Number(body.minutes);
+    if (!(minutes > 0 && minutes <= 120)) throw new ApiError(400, 'Minutos inválidos');
+    s.playlist[s.playlist.length - 1].minutes += minutes;
+    const extra = Math.round(minutes * db.settings.pricePerMinute * s.players * 100) / 100;
+    s.price = Math.round((s.price + extra) * 100) / 100;
+    s.paid = false; // queda saldo por cobrar
+    s.warned = false;
+    // Fuerza a reenviar el segmento con el nuevo tiempo.
+    s.headsetIds.forEach((id) => headsets.get(id) && (headsets.get(id).segmentKey = null));
+  },
+
+  pay(s, body) {
+    s.paid = true;
+    s.paymentMethod = body.paymentMethod || 'efectivo';
+    s.paidAt = now();
+  },
+};
+
+// ---------- HTTP ----------
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (c) => {
+      data += c;
+      if (data.length > 1e6) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        resolve(data ? JSON.parse(data) : {});
+      } catch {
+        reject(new ApiError(400, 'JSON inválido'));
+      }
+    });
+  });
+}
+
+function json(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(obj));
+}
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+
+async function handleApi(req, res, url) {
+  if (ADMIN_PIN && req.headers['x-admin-pin'] !== ADMIN_PIN) throw new ApiError(401, 'PIN incorrecto');
+  const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
+  const body = req.method === 'POST' || req.method === 'PUT' ? await readBody(req) : {};
+
+  if (req.method === 'GET' && parts[1] === 'state') return publicState();
+
+  if (req.method === 'POST' && parts[1] === 'settings') {
+    const allowed = Object.keys(db.settings);
+    for (const k of allowed) {
+      if (body[k] === undefined) continue;
+      db.settings[k] = typeof db.settings[k] === 'number' ? Number(body[k]) : String(body[k]);
+    }
+    store.save(db);
+    return db.settings;
+  }
+
+  if (parts[1] === 'games') {
+    if (req.method === 'POST') {
+      const id = String(body.id || body.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      if (!id) throw new ApiError(400, 'Falta el nombre del juego');
+      const game = {
+        id,
+        name: String(body.name || id),
+        scene: String(body.scene || id),
+        minPlayers: Number(body.minPlayers || 1),
+        maxPlayers: Number(body.maxPlayers || 4),
+      };
+      const i = db.games.findIndex((g) => g.id === id);
+      if (i >= 0) db.games[i] = game;
+      else db.games.push(game);
+      store.save(db);
+      return game;
+    }
+    if (req.method === 'DELETE' && parts[2]) {
+      db.games = db.games.filter((g) => g.id !== parts[2]);
+      store.save(db);
+      return { ok: true };
+    }
+  }
+
+  if (parts[1] === 'headsets' && req.method === 'POST' && parts[2]) {
+    const h = headsets.get(parts[2]);
+    if (!h) throw new ApiError(404, 'Visor no encontrado');
+    if (parts[3] === 'rename') h.name = String(body.name || h.id).slice(0, 40);
+    if (parts[3] === 'identify') sendHeadset(h.id, { type: 'identify' });
+    return { ok: true };
+  }
+
+  if (parts[1] === 'sessions') {
+    if (req.method === 'POST' && !parts[2]) return actions.createSession(body);
+    if (req.method === 'POST' && parts[2] && actions[parts[3]] && parts[3] !== 'createSession') {
+      const s = getSession(parts[2]);
+      actions[parts[3]](s, body);
+      store.save(db);
+      broadcastPanels();
+      return s;
+    }
+  }
+
+  if (req.method === 'GET' && parts[1] === 'reports') {
+    const from = url.searchParams.get('from') ? new Date(url.searchParams.get('from')).getTime() : startOfDay();
+    const to = url.searchParams.get('to') ? new Date(url.searchParams.get('to')).getTime() + 86400e3 - 1 : now();
+    return { from, to, ...report(from, to) };
+  }
+
+  throw new ApiError(404, 'Ruta no encontrada');
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname.startsWith('/api/')) {
+    try {
+      json(res, 200, await handleApi(req, res, url));
+    } catch (e) {
+      json(res, e.status || 500, { error: e.message });
+    }
+    return;
+  }
+  // Archivos estáticos del panel
+  const file = path.normalize(path.join(PUBLIC_DIR, url.pathname === '/' ? 'index.html' : url.pathname));
+  if (!file.startsWith(PUBLIC_DIR)) return json(res, 403, { error: 'forbidden' });
+  fs.readFile(file, (err, data) => {
+    if (err) return json(res, 404, { error: 'not found' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.end(data);
+  });
+});
+
+// ---------- WebSocket ----------
+const wss = new WebSocketServer({ noServer: true });
+
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/ws/panel') {
+    if (ADMIN_PIN && url.searchParams.get('pin') !== ADMIN_PIN) return socket.destroy();
+    return wss.handleUpgrade(req, socket, head, (ws) => onPanel(ws));
+  }
+  if (url.pathname === '/ws/headset') {
+    const id = (url.searchParams.get('id') || '').slice(0, 40);
+    if (!id || (HEADSET_KEY && url.searchParams.get('key') !== HEADSET_KEY)) return socket.destroy();
+    return wss.handleUpgrade(req, socket, head, (ws) => onHeadset(ws, id));
+  }
+  socket.destroy();
+});
+
+function onPanel(ws) {
+  panels.add(ws);
+  ws.send(JSON.stringify({ type: 'state', state: publicState() }));
+  ws.on('close', () => panels.delete(ws));
+}
+
+function onHeadset(ws, id) {
+  const prev = headsets.get(id);
+  if (prev && prev.ws && prev.ws !== ws) prev.ws.terminate();
+  const h = prev || { id, name: id, battery: null };
+  Object.assign(h, { ws, connected: true, lastSeen: now(), segmentKey: null });
+  headsets.set(id, h);
+  console.log(`[visor] conectado ${id}`);
+
+  // Si el visor se reconecta en mitad de una sesión, retoma donde iba.
+  const s = activeSession();
+  if (s && s.headsetIds.includes(id)) {
+    sendHeadset(id, { type: 'assign', sessionId: s.id, customer: s.customer, totalSeconds: totalSec(s) });
+    syncHeadsets(s, position(s));
+    if (s.state === 'paused') sendHeadset(id, { type: 'pause' });
+  } else {
+    sendHeadset(id, { type: 'idle' });
+  }
+
+  ws.on('message', (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    h.lastSeen = now();
+    if (msg.type === 'hello' || msg.type === 'status') {
+      if (msg.name && h.name === h.id) h.name = String(msg.name).slice(0, 40);
+      if (msg.battery != null) h.battery = Number(msg.battery);
+      if (msg.scene) h.scene = String(msg.scene).slice(0, 60);
+    }
+  });
+  ws.on('close', () => {
+    if (h.ws === ws) {
+      h.connected = false;
+      h.ws = null;
+      console.log(`[visor] desconectado ${id}`);
+    }
+  });
+}
+
+server.listen(PORT, () => {
+  const ips = Object.values(require('os').networkInterfaces())
+    .flat()
+    .filter((i) => i && i.family === 'IPv4' && !i.internal)
+    .map((i) => i.address);
+  console.log(`Arena VR lista en http://localhost:${PORT}`);
+  ips.forEach((ip) => console.log(`  Panel en la red local: http://${ip}:${PORT}   Visores: ws://${ip}:${PORT}/ws/headset?id=QUEST-01`));
+  if (!ADMIN_PIN) console.log('  Aviso: sin ADMIN_PIN, cualquiera en la red puede usar el panel.');
+});
+
+module.exports = { server };

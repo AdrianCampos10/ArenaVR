@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Arena VR · Panel</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div>
+      <h1 id="arenaName">Arena VR</h1>
+      <small id="arenaInfo"></small>
+    </div>
+    <div class="kpis">
+      <div><span id="kpiRevenue">$0</span><small>cobrado hoy</small></div>
+      <div><span id="kpiPending">$0</span><small>por cobrar</small></div>
+      <div><span id="kpiSessions">0</span><small>sesiones hoy</small></div>
+      <div><span id="conn" class="dot off"></span><small>servidor</small></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="card wide" id="activeCard">
+      <h2>En la arena</h2>
+      <div id="active"><p class="muted">No hay sesión activa.</p></div>
+    </section>
+
+    <section class="card">
+      <h2>Visores</h2>
+      <div id="headsets" class="headsets"></div>
+      <p class="muted small">Los visores aparecen solos cuando la app de la arena se abre en el Quest.</p>
+    </section>
+
+    <section class="card">
+      <h2>Nueva sesión</h2>
+      <form id="newSession">
+        <label>Cliente / grupo <input name="customer" placeholder="Ej. Cumpleaños Ana" /></label>
+        <fieldset>
+          <legend>Visores (1 por jugador)</legend>
+          <div id="headsetPick" class="pick"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Playlist</legend>
+          <div id="playlist"></div>
+          <button type="button" id="addItem" class="ghost">+ Agregar juego</button>
+        </fieldset>
+        <div class="row">
+          <label>Precio <input name="price" type="number" step="0.01" placeholder="auto" /></label>
+          <label>Pago
+            <select name="paymentMethod">
+              <option value="">Pendiente</option>
+              <option value="efectivo">Efectivo</option>
+              <option value="tarjeta">Tarjeta</option>
+              <option value="transferencia">Transferencia</option>
+            </select>
+          </label>
+        </div>
+        <p id="quote" class="quote"></p>
+        <button type="submit">Agregar a la fila</button>
+        <p id="formError" class="error"></p>
+      </form>
+    </section>
+
+    <section class="card wide">
+      <h2>Fila e historial de hoy</h2>
+      <table>
+        <thead><tr><th>Cliente</th><th>Jugadores</th><th>Juegos</th><th>Tiempo</th><th>Precio</th><th>Estado</th><th></th></tr></thead>
+        <tbody id="sessions"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <details>
+        <summary><h2>Ajustes de la arena</h2></summary>
+        <form id="settings" class="grid2"></form>
+      </details>
+    </section>
+
+    <section class="card">
+      <details>
+        <summary><h2>Catálogo de juegos</h2></summary>
+        <ul id="games" class="games"></ul>
+        <form id="gameForm" class="grid2">
+          <label>Nombre <input name="name" required /></label>
+          <label>Escena Unity <input name="scene" placeholder="NombreDeEscena" /></label>
+          <label>Mín. jugadores <input name="minPlayers" type="number" value="1" min="1" /></label>
+          <label>Máx. jugadores <input name="maxPlayers" type="number" value="4" min="1" /></label>
+          <button type="submit">Guardar juego</button>
+        </form>
+      </details>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
