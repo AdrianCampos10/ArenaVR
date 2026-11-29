@@ -29,6 +29,7 @@ for (const g of games.catalog) {
 }
 db.scores = db.scores || [];
 const rooms = new Map(); // sessionId -> Room
+const GAME_MSGS = new Set(['pose', 'shoot', 'shield', 'weapon', 'reload', 'grenade', 'streak']);
 const spectators = new Set();
 const headsets = new Map(); // id -> { id, name, battery, connected, lastSeen, ws, segmentKey }
 
@@ -120,6 +121,7 @@ function syncRoom(session, pos) {
     arena: { w: db.settings.arenaWidthM, l: db.settings.arenaLengthM },
     send: (to, msg, except) => roomSend(session, to, msg, except),
     bots: session.bots != null && session.bots !== '' ? Number(session.bots) : undefined,
+    options: { theme: session.theme || 'robots', mode: session.mode || 'rotar', modeIndex: session.playlist.slice(0, pos.index + 1).filter((x) => x.gameId === pos.seg.gameId).length - 1 },
   });
   room.sessionId = session.id;
   room.paused = session.state === 'paused';
@@ -356,6 +358,8 @@ const actions = {
       warned: false,
       names: body.names && typeof body.names === 'object' ? Object.fromEntries(Object.entries(body.names).map(([k, v]) => [k, String(v).slice(0, 20)])) : {},
       bots: body.bots != null && body.bots !== '' ? Math.max(0, Math.min(3, Number(body.bots) || 0)) : null,
+      theme: ['robots', 'humanos', 'mixto'].includes(body.theme) ? body.theme : 'robots',
+      mode: ['rotar', 'eliminacion', 'colina', 'bandera'].includes(body.mode) ? body.mode : 'rotar',
       paid: Boolean(body.paid),
       paymentMethod: body.paymentMethod || null,
       createdAt: now(),
@@ -623,7 +627,7 @@ function onHeadset(ws, id) {
       return;
     }
     h.lastSeen = now();
-    if (msg.type === 'pose' || msg.type === 'shoot' || msg.type === 'shield') {
+    if (GAME_MSGS.has(msg.type)) {
       const s = activeSession();
       const room = s && rooms.get(s.id);
       if (room && s.headsetIds.includes(id)) room.onMessage(id, msg);

@@ -7,8 +7,10 @@ const SNAPSHOT_HZ = 15;
 const TEAM_COLORS = ['#ff8a1f', '#22c7ff', '#b45cff', '#3ee07a'];
 
 class Room {
-  constructor({ gameModule, players, duration, arena, send, bots = 0, seed }) {
+  constructor({ gameModule, players, duration, arena, send, bots = 0, seed, options = {} }) {
     this.mod = gameModule;
+    // theme: 'robots' | 'humanos' | 'mixto'  ·  mode: modo de juego (si el juego tiene varios)
+    this.options = { theme: 'robots', ...options };
     this.gameId = gameModule.id;
     this.arena = { w: arena.w, l: arena.l };
     this.duration = duration;
@@ -27,6 +29,7 @@ class Room {
 
     const list = [...players];
     for (let i = 0; i < bots; i++) list.push({ id: `BOT-${i + 1}`, name: `Bot ${i + 1}`, bot: true });
+    this.botsCount = bots;
     list.forEach((p, i) => this.addPlayer(p, i, list.length));
     this.game = gameModule.create(this);
     this.assignTeams();
@@ -219,7 +222,7 @@ class Room {
   finish() {
     const ranking = [...this.players.values()]
       .sort((a, b) => b.score - a.score)
-      .map((p) => ({ id: p.id, name: p.name, team: p.team, score: p.score, bot: !!p.bot, acc: p.stats.shots ? Math.round((100 * p.stats.hits) / p.stats.shots) : 0 }));
+      .map((p) => ({ id: p.id, name: p.name, team: p.team, score: p.score, bot: !!p.bot, acc: p.stats.shots ? Math.min(100, Math.round((100 * p.stats.hits) / p.stats.shots)) : 0 }));
     const summary = this.game.results ? this.game.results(ranking) : {};
     this.final = null; // sigue corriendo la fase de resultados (animaciones)
     this.results = { gameId: this.gameId, ranking, ...summary };
@@ -259,6 +262,7 @@ class Room {
       g: this.gameId,
       arena: this.arena,
       teamMode: this.game.teamMode || 'coop',
+      options: this.options,
       colors: TEAM_COLORS,
       data: this.game.initData ? this.game.initData() : {},
     };

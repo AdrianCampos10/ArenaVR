@@ -162,4 +162,4 @@ export default {
   },
 };
 
-const NAMES = { burbujas: 'Burbujas Mágicas', pintura: 'Guerra de Pintura', feria: 'Feria de Tiro', robots: 'Invasión Robótica', duelo: 'Duelo de Luz' };
+const NAMES = { bastion: 'Operación Bastión', nova: 'Escudo Nova', burbujas: 'Burbujas Mágicas', pintura: 'Guerra de Pintura', feria: 'Feria de Tiro', robots: 'Invasión Robótica', duelo: 'Duelo de Luz' };

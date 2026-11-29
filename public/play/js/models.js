@@ -13,6 +13,12 @@ export function makeBlaster(style = 'duel', accent = '#22c7ff') {
     paint: { body: '#ffd166', body2: '#3a3f58', glow: accent },
     robot: { body: '#3b4257', body2: '#1c2030', glow: '#3ef3ff' },
     duel: { body: '#eef2ff', body2: '#1b1e2b', glow: accent },
+    rifle: { body: '#4a4f3c', body2: '#1e2118', glow: '#ffb547' },
+    escopeta: { body: '#3c3530', body2: '#1b1816', glow: '#ff8a1f' },
+    precision: { body: '#3d4450', body2: '#14171c', glow: '#ff3344' },
+    plasma: { body: '#d9e2ff', body2: '#2a2f45', glow: accent },
+    carabina: { body: '#2e3340', body2: '#14171f', glow: accent },
+    fusion: { body: '#1b1e2b', body2: '#000000', glow: '#b45cff' },
   }[style] || { body: '#ccc', body2: '#333', glow: accent };
 
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.13, 6, 12), std(S.body));
@@ -64,6 +70,49 @@ export function makeBlaster(style = 'duel', accent = '#22c7ff') {
     const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.004, 0.05), std(S.body));
     fin.position.set(0, 0.03, -0.09);
     g.add(fin);
+  } else if (style === 'rifle' || style === 'carabina') {
+    // Rifle: cuerpo largo, cargador y culata
+    body.scale.set(1, 1, 1.4);
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.07, 0.035), std('#222'));
+    mag.position.set(0, -0.015, -0.05);
+    mag.rotation.x = 0.25;
+    g.add(mag);
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.05, 0.1), std(S.body2));
+    stock.position.set(0, 0.02, 0.1);
+    g.add(stock);
+  } else if (style === 'escopeta') {
+    barrel.scale.set(1.7, 1.3, 1.7);
+    const pump = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.06, 12), std('#7a4b2a'));
+    pump.rotation.x = Math.PI / 2;
+    pump.position.set(0, 0.005, -0.12);
+    g.add(pump);
+  } else if (style === 'precision') {
+    barrel.scale.set(0.8, 2.2, 0.8);
+    barrel.position.z = -0.2;
+    muzzle.position.z = -0.3;
+    g.userData.muzzle = new THREE.Vector3(0, 0.03, -0.31);
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.11, 12), std('#111'));
+    scope.rotation.x = Math.PI / 2;
+    scope.position.set(0, 0.075, -0.03);
+    g.add(scope);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.014, 12), glow(S.glow));
+    lens.position.set(0, 0.075, -0.086);
+    lens.rotation.y = Math.PI;
+    g.add(lens);
+  } else if (style === 'plasma' || style === 'fusion') {
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.007, 8, 20), glow(S.glow));
+    coil.position.set(0, 0.03, -0.08);
+    const coil2 = coil.clone();
+    coil2.position.z = -0.12;
+    g.add(coil, coil2);
+    g.userData.glowMats.push(coil.material, coil2.material);
+    if (style === 'fusion') {
+      barrel.scale.set(2, 2.2, 2);
+      barrel.position.z = -0.2;
+      muzzle.position.z = -0.32;
+      muzzle.scale.setScalar(2);
+      g.userData.muzzle = new THREE.Vector3(0, 0.03, -0.33);
+    }
   } else if (style === 'duel') {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.004, 6, 24), glow(S.glow));
     ring.position.set(0, 0.03, -0.1);
@@ -138,35 +187,73 @@ function colorAlpha(hex, a) {
 }
 
 // ---------- Entorno (solo en modo VR; en realidad mixta se ve la habitación real) ----------
+// Texturas generadas por código (materiales estándar: funcionan igual en escritorio,
+// en el visor y con multiview, a diferencia de los shaders propios).
+function skyTexture(top, bottom) {
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 256;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, top);
+  grad.addColorStop(0.45, top);
+  grad.addColorStop(0.62, bottom);
+  grad.addColorStop(1, bottom);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function floorTexture(floor, grid, fade, size) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 1024;
+  const g = c.getContext('2d');
+  g.fillStyle = floor;
+  g.fillRect(0, 0, 1024, 1024);
+  const cells = size * 2; // rejilla de 50 cm
+  const step = 1024 / cells;
+  g.strokeStyle = grid;
+  g.globalAlpha = 0.7;
+  g.lineWidth = 2;
+  for (let i = 0; i <= cells; i++) {
+    g.beginPath();
+    g.moveTo(i * step, 0);
+    g.lineTo(i * step, 1024);
+    g.moveTo(0, i * step);
+    g.lineTo(1024, i * step);
+    g.stroke();
+  }
+  // se desvanece hacia el horizonte
+  g.globalAlpha = 1;
+  const rg = g.createRadialGradient(512, 512, (4 / size) * 512, 512, 512, 512);
+  const fc = new THREE.Color(fade);
+  const rgba = (a) => `rgba(${Math.round(fc.r * 255)},${Math.round(fc.g * 255)},${Math.round(fc.b * 255)},${a})`;
+  rg.addColorStop(0, rgba(0));
+  rg.addColorStop(1, rgba(1));
+  g.fillStyle = rg;
+  g.fillRect(0, 0, 1024, 1024);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
 export function makeEnvironment(env) {
   const g = new THREE.Group();
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(40, 32, 16),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      uniforms: { top: { value: new THREE.Color(env.top) }, bottom: { value: new THREE.Color(env.bottom) } },
-      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = smoothstep(-0.2, 0.8, vP.y); gl_FragColor = vec4(mix(bottom, top, h), 1.0);
-#include <colorspace_fragment>
-}`,
-    })
+    new THREE.MeshBasicMaterial({ map: skyTexture(env.top, env.bottom), side: THREE.BackSide, depthWrite: false, fog: false })
   );
+  sky.renderOrder = -2;
   g.add(sky);
-  const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(18, 48),
-    new THREE.ShaderMaterial({
-      uniforms: { c1: { value: new THREE.Color(env.floor) }, c2: { value: new THREE.Color(env.grid) }, fade: { value: new THREE.Color(env.bottom) } },
-      vertexShader: 'varying vec2 vUv; varying vec3 vW; void main(){ vW = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `uniform vec3 c1; uniform vec3 c2; uniform vec3 fade; varying vec3 vW;
-        void main(){ vec2 p = vW.xy; vec2 g = abs(fract(p * 2.0) - 0.5); float l = 1.0 - smoothstep(0.0, 0.03, min(g.x, g.y));
-          float d = length(p); vec3 col = mix(c1, c2, l * 0.6); col = mix(col, fade, smoothstep(4.0, 17.0, d)); gl_FragColor = vec4(col, 1.0);
-#include <colorspace_fragment>
-}`,
-    })
-  );
+  const R = 18;
+  // subdividido: triángulos pequeños evitan errores de profundidad cerca de la cámara
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(R * 2, R * 2, R * 2, R * 2), new THREE.MeshBasicMaterial({ map: floorTexture(env.floor, env.grid, env.bottom, R * 2) }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.002;
+  floor.renderOrder = -1;
   g.add(floor);
 
   const rnd = mulberry(7);
@@ -274,4 +361,134 @@ export function mulberry(a) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+// ---------- Humanoides: soldado humano o robot (Operación Bastión / Escudo Nova) ----------
+const SKIN_TONES = ['#f1c7a5', '#d9a47a', '#b9805a', '#8d5a3b', '#5e3a26'];
+const CAMO = ['#5b6b4a', '#6d6a55', '#4e5a63', '#3f4a3a'];
+
+// role: color de la señal (visor + brazalete). armor: color de la armadura/uniforme.
+export function makeHumanoid(skin, { band = '#ff3344', armor, seed = 1, weapon = true } = {}) {
+  const rnd = mulberry(seed * 9973 + 17);
+  const g = new THREE.Group(); // origen = cabeza
+  const parts = {};
+  const metal = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, metalness: 0.7 });
+  const cloth = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, metalness: 0 });
+  const bodyCol = armor || (skin === 'h' ? CAMO[Math.floor(rnd() * CAMO.length)] : ['#9aa3b5', '#6c7488', '#b7bcc8'][Math.floor(rnd() * 3)]);
+  const body = new THREE.Group();
+  g.add(body);
+
+  if (skin === 'h') {
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), cloth(SKIN_TONES[Math.floor(rnd() * SKIN_TONES.length)]));
+    head.scale.set(0.95, 1.1, 1);
+    g.add(head);
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.118, 16, 10, 0, Math.PI * 2, 0, Math.PI / 1.9), cloth(bodyCol));
+    helmet.position.y = 0.025;
+    g.add(helmet);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.035, 0.04), new THREE.MeshBasicMaterial({ color: band }));
+    visor.position.set(0, 0.02, 0.095);
+    g.add(visor);
+    parts.visor = visor;
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.5, 0.2), cloth(bodyCol));
+    torso.position.y = -0.42;
+    body.add(torso);
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.23), cloth('#2d3328'));
+    vest.position.y = -0.36;
+    body.add(vest);
+    // Chaleco de entrenamiento: sensores que se encienden al recibir un impacto
+    const sensor = new THREE.Mesh(new THREE.CircleGeometry(0.035, 12), new THREE.MeshBasicMaterial({ color: band }));
+    sensor.position.set(0, -0.32, 0.12);
+    body.add(sensor);
+    parts.sensor = sensor;
+    [-1, 1].forEach((s) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.78, 0.15), cloth(bodyCol));
+      leg.position.set(s * 0.09, -1.08, 0);
+      body.add(leg);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.22), cloth('#1d1d1d'));
+      boot.position.set(s * 0.09, -1.5, 0.03);
+      body.add(boot);
+    });
+  } else {
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.2), metal(bodyCol));
+    g.add(head);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.04, 0.02), new THREE.MeshBasicMaterial({ color: band }));
+    visor.position.set(0, 0.01, 0.105);
+    g.add(visor);
+    parts.visor = visor;
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.1, 6), metal('#333'));
+    ant.position.set(0.06, 0.13, 0);
+    g.add(ant);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.46, 0.22), metal(bodyCol));
+    torso.position.y = -0.42;
+    body.add(torso);
+    const core = new THREE.Mesh(new THREE.CircleGeometry(0.05, 6), new THREE.MeshBasicMaterial({ color: band }));
+    core.position.set(0, -0.36, 0.115);
+    body.add(core);
+    parts.sensor = core;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.1, 8), metal('#444'));
+    neck.position.y = -0.14;
+    body.add(neck);
+    [-1, 1].forEach((s) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.8, 8), metal('#555c6b'));
+      leg.position.set(s * 0.1, -1.08, 0);
+      body.add(leg);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.2), metal('#2a2d35'));
+      foot.position.set(s * 0.1, -1.5, 0.03);
+      body.add(foot);
+    });
+  }
+  // Brazos (el derecho sostiene el arma)
+  const armMat = skin === 'h' ? cloth(bodyCol) : metal('#555c6b');
+  const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.55, 8), armMat);
+  armL.position.set(-0.23, -0.45, 0.08);
+  armL.rotation.x = -0.9;
+  body.add(armL);
+  const armR = armL.clone();
+  armR.position.x = 0.23;
+  body.add(armR);
+  // Brazalete: la señal para distinguir aliado / enemigo / equipo
+  const bandMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.07, 12), new THREE.MeshBasicMaterial({ color: band }));
+  bandMesh.position.set(-0.23, -0.3, 0.0);
+  g.add(bandMesh);
+  parts.band = bandMesh;
+  if (weapon) {
+    const gun = new THREE.Group();
+    const bodyG = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.42), metal('#222'));
+    gun.add(bodyG);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.2, 6), metal('#111'));
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.z = 0.3;
+    gun.add(barrel);
+    gun.position.set(0.1, -0.5, 0.32);
+    body.add(gun);
+    parts.gun = gun;
+  }
+  parts.body = body;
+  g.userData = parts;
+  return g;
+}
+
+// Avatar de jugador humanoide compatible con Engine.updateAvatars
+export function makeHumanoidAvatar(name, { skin = 'r', band, armor, labelColor = 'rgba(0,0,0,0.6)', seed = 1, visor, ring: ringCol } = {}) {
+  const h = makeHumanoid(skin, { band, armor, seed, weapon: false });
+  const g = new THREE.Group();
+  g.add(h);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.01, 6, 36), new THREE.MeshBasicMaterial({ color: band, transparent: true, opacity: 0.7 }));
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = -0.3;
+  g.add(ring);
+  const label = makeLabel(name, '#fff', 72, labelColor);
+  label.position.y = 0.32;
+  g.add(label);
+  // shell = partes que se ocultan en realidad mixta (la persona real ya se ve)
+  const shell = new THREE.Group();
+  g.userData = { visor: h.userData.visor, body: h.userData.body, ring, label, shell, band: h.userData.band, sensor: h.userData.sensor, humanoid: h };
+  const hand = makeBlaster('robot', band);
+  hand.scale.setScalar(1.2);
+  const shield = makeShield(band);
+  shield.visible = false;
+  const root = new THREE.Group();
+  root.add(g);
+  root.userData = { avatar: g, hand, shield, ringColor: ringCol || band, visorColor: visor || band };
+  return root;
 }

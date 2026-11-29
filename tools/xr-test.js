@@ -93,6 +93,41 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.ok(shotsSeen > 5, 'los disparos del Quest deben llegar al servidor y a los demás');
   assert.ok(head && Math.abs(head[0]) < 0.05 && Math.abs(head[2]) < 0.05, 'la cabeza debe estar en el centro de la arena tras calibrar');
   await xr.evaluate(() => window.__xrDevice.controllers.right.updateButtonValue('trigger', 0));
+  if (game === 'bastion') {
+    const me = () => xr.evaluate(() => __arena.snap.pl.find((p) => p.i === 'X1'));
+    const press = async (hand, btn) => {
+      await xr.evaluate(([h, b]) => window.__xrDevice.controllers[h].updateButtonValue(b, 1), [hand, btn]);
+      await wait(250);
+      await xr.evaluate(([h, b]) => window.__xrDevice.controllers[h].updateButtonValue(b, 0), [hand, btn]);
+      await wait(400);
+    };
+    const before = await me();
+    await press('right', 'a-button');
+    const afterA = await me();
+    console.log('Botón A: arma', before.w, '→', afterA.w);
+    assert.notStrictEqual(afterA.w, before.w, 'A debe cambiar de arma');
+    await press('left', 'trigger');
+    const afterG = await me();
+    console.log('Gatillo izquierdo: granadas', before.gr, '→', afterG.gr);
+    assert.ok(afterG.gr < before.gr, 'el gatillo izquierdo debe lanzar una granada');
+    // Recarga física: acercar la mano izquierda al blaster
+    await xr.evaluate(() => {
+      const d = window.__xrDevice;
+      d.controllers.right.updateButtonValue('trigger', 1);
+    });
+    await wait(1200);
+    await xr.evaluate(() => window.__xrDevice.controllers.right.updateButtonValue('trigger', 0));
+    const spent = await me();
+    await xr.evaluate(() => {
+      const d = window.__xrDevice;
+      const r = d.controllers.right.position;
+      d.controllers.left.position.set(r.x, r.y, r.z);
+    });
+    await wait(300);
+    const rl = await me();
+    console.log('Golpe al blaster: munición', spent.am, '/', spent.mg, '· recargando =', rl.rl);
+    assert.ok(rl.rl === 1 || rl.am === rl.mg, 'acercar la mano al blaster debe recargar');
+  }
   console.log('Errores:', errors.length ? errors.join('\n') : 'ninguno');
   console.log('OK: camino WebXR verificado');
   await browser.close();

@@ -51,9 +51,24 @@
           <div id="playlist"></div>
           <button type="button" id="addItem" class="ghost">+ Agregar juego</button>
         </fieldset>
-        <label>Bots (rivales virtuales en Duelo de Luz)
+        <label>Apariencia (Bastión / Nova)
+            <select name="theme">
+              <option value="robots">Robots · para todas las familias</option>
+              <option value="humanos">Humanos · soldados de entrenamiento (12+)</option>
+              <option value="mixto">Mixto · se confunden aliados y enemigos</option>
+            </select>
+        </label>
+        <label>Modo de Escudo Nova
+            <select name="mode">
+              <option value="rotar">Sorpresa</option>
+              <option value="eliminacion">Eliminación</option>
+              <option value="colina">Rey de la Colina</option>
+              <option value="bandera">Captura la Bandera</option>
+            </select>
+          </label>
+        <label>Bots (rivales virtuales: Duelo de Luz / Escudo Nova)
           <select name="bots">
-            <option value="">Automático (si juega 1 persona)</option>
+            <option value="">Automático (Duelo: si juega 1 · Nova: completa 2 vs 2)</option>
             <option value="0">Sin bots</option>
             <option value="1">1 bot</option>
             <option value="2">2 bots</option>

@@ -153,7 +153,11 @@ export class Engine {
       this.yaw -= e.movementX * 0.0025;
       this.pitch = Math.max(-1.4, Math.min(1.4, this.pitch - e.movementY * 0.0025));
     });
-    window.addEventListener('keydown', (e) => (this.keys[e.code] = true));
+    const KEY_ACTIONS = { Digit1: 'weapon1', Digit2: 'weapon2', Digit3: 'weapon3', KeyE: 'nextWeapon', KeyR: 'reload', KeyG: 'grenade', KeyQ: 'special' };
+    window.addEventListener('keydown', (e) => {
+      if (!this.keys[e.code] && KEY_ACTIONS[e.code]) this.action(KEY_ACTIONS[e.code]);
+      this.keys[e.code] = true;
+    });
     window.addEventListener('keyup', (e) => (this.keys[e.code] = false));
     this.updateEnvVisibility();
   }
@@ -227,10 +231,11 @@ export class Engine {
   }
 
   // ---------- estilo por juego ----------
-  setStyle({ blaster = 'duel', color = '#22c7ff', env, laser = true, shield = false, fireCooldown = 0.3 }) {
-    this.blasterHolder.remove(this.blaster);
-    this.blaster = makeBlaster(blaster, color);
-    this.blasterHolder.add(this.blaster);
+  setStyle({ blaster = 'duel', color = '#22c7ff', env, laser = true, shield = false, fireCooldown = 0.3, virtual = false }) {
+    // virtual: el juego dibuja un mundo completo (búnker, arena) aunque haya passthrough;
+    // los compañeros se ven como avatares completos.
+    this.forceVirtual = virtual;
+    this.setBlasterStyle(blaster, color);
     this.laserOn = laser;
     this.laser.visible = laser && this.mode === 'xr';
     this.laser.userData.beam.material.color.set(color);
@@ -253,14 +258,38 @@ export class Engine {
     this.updateEnvVisibility();
   }
 
+  setBlasterStyle(style, color) {
+    if (this.blasterKey === style + color && this.blaster) return;
+    this.blasterKey = style + color;
+    if (this.blaster) this.blasterHolder.remove(this.blaster);
+    this.blaster = makeBlaster(style, color);
+    this.blasterHolder.add(this.blaster);
+  }
+
+  // Rayo de la mano libre (granadas), en coordenadas de la arena.
+  offRay() {
+    if (this.mode === 'xr' && this.offCtrl) {
+      const o = this.offCtrl.getWorldPosition(new THREE.Vector3());
+      const d = new THREE.Vector3(0, 0, -1).applyQuaternion(this.offCtrl.getWorldQuaternion(new THREE.Quaternion()));
+      return { o: this.toArena(o), d: this.dirToArena(d) };
+    }
+    const r = this.aimRay();
+    return { o: this.toArena(this.camera.localToWorld(new THREE.Vector3(-0.2, -0.15, -0.3))), d: r.d };
+  }
+
+  // ¿Se ve la habitación real detrás del contenido?
+  get seeReal() {
+    return this.passthrough && !this.forceVirtual;
+  }
+
   setMyColor(color) {
     setBlasterColor(this.blaster, color);
   }
 
   updateEnvVisibility() {
-    this.envGroup.visible = !this.passthrough;
+    this.envGroup.visible = !this.seeReal;
     this.scene.background = null;
-    this.renderer.setClearColor(0x000000, this.passthrough ? 0 : 1);
+    this.renderer.setClearColor(0x000000, this.seeReal ? 0 : 1);
   }
 
   setArenaSize(w, l) {
@@ -354,9 +383,11 @@ export class Engine {
       seen.add(p.i);
       let a = this.avatars.get(p.i);
       const color = colors[p.t % colors.length];
-      if (!a || a.userData.color !== color || a.userData.name !== p.n) {
+      const look = color + (p.sk || '');
+      if (!a || a.userData.look !== look || a.userData.name !== p.n) {
         if (a) this.arena.remove(a, a.userData.hand, a.userData.shield);
-        a = makeAvatar(p.n, color, !!p.b);
+        a = this.avatarFactory ? this.avatarFactory(p, color) : makeAvatar(p.n, color, !!p.b);
+        a.userData.look = look;
         a.userData.color = color;
         a.userData.name = p.n;
         a.position.fromArray(p.h);
@@ -369,8 +400,8 @@ export class Engine {
       a.userData.hand.position.lerp(this.tmp.fromArray(p.r), 1 - Math.exp(-dt * 14));
       a.userData.hand.rotation.y = p.y + Math.PI;
       // En realidad mixta la persona real se ve: el cuerpo virtual es solo un halo.
-      av.userData.body.visible = !this.passthrough || !!p.b;
-      av.userData.shell.visible = !this.passthrough || !!p.b;
+      av.userData.body.visible = !this.seeReal || !!p.b;
+      av.userData.shell.visible = !this.seeReal || !!p.b;
       const down = !!p.dn;
       const blink = p.iv && Math.floor(this.time * 10) % 2 === 0;
       av.visible = !blink;
@@ -379,11 +410,11 @@ export class Engine {
       if (near && this.proxCd <= 0) {
         this.proxCd = 1.2;
         this.haptic(0.5, 120);
-        if (!this.passthrough) this.showBanner(`¡Cuidado! ${p.n} está muy cerca`, '#ff7777', 1.2);
+        if (!this.seeReal) this.showBanner(`¡Cuidado! ${p.n} está muy cerca`, '#ff7777', 1.2);
       }
-      av.userData.visor.material.color.set(down ? '#555' : color);
-      av.userData.ring.material.color.set(near ? '#ff2a2a' : down ? '#555' : color);
-      av.userData.body.material.opacity = near && !this.passthrough ? 0.6 : 0.22;
+      av.userData.visor.material.color.set(down ? '#555' : a.userData.visorColor || color);
+      av.userData.ring.material.color.set(near ? '#ff2a2a' : down ? '#555' : a.userData.ringColor || color);
+      if (av.userData.body.material) av.userData.body.material.opacity = near && !this.seeReal ? 0.6 : 0.22;
       const sh = a.userData.shield;
       sh.visible = !!p.sh && !!p.l;
       if (sh.visible) {
@@ -429,11 +460,17 @@ export class Engine {
 
     if (this.mode === 'desktop') this.desktopMove(dt);
     if (this.mode === 'spectator') {
-      // Cámara de TV: gira despacio alrededor de la arena.
-      const a = this.time * 0.07;
-      const rad = 3.6 + Math.sin(this.time * 0.05) * 0.4;
-      this.camera.position.set(Math.sin(a) * rad, 2.5, Math.cos(a) * rad * 1.25);
-      this.camera.lookAt(0, 1.15, 0);
+      // Cámara de TV: gira despacio alrededor de la arena (o vista fija del juego).
+      if (this.tvView) {
+        const v = this.tvView;
+        this.camera.position.set(v.pos[0] + Math.sin(this.time * 0.2) * 0.6, v.pos[1], v.pos[2]);
+        this.camera.lookAt(v.look[0], v.look[1], v.look[2]);
+      } else {
+        const a = this.time * 0.07;
+        const rad = 3.6 + Math.sin(this.time * 0.05) * 0.4;
+        this.camera.position.set(Math.sin(a) * rad, 2.5, Math.cos(a) * rad * 1.25);
+        this.camera.lookAt(0, 1.15, 0);
+      }
     }
 
     if (this.mode === 'xr' || this.mode === 'desktop') {
@@ -525,10 +562,29 @@ export class Engine {
     if (this.mode !== 'xr' || !this.gunCtrl) return;
     const gp = this.gunCtrl.userData.source && this.gunCtrl.userData.source.gamepad;
     if (!gp) return;
+    // Acciones de juego (flanco de subida de cada botón)
+    const og = this.offCtrl && this.offCtrl.userData.source && this.offCtrl.userData.source.gamepad;
+    const pressed = {
+      a: !!(gp.buttons[4] && gp.buttons[4].pressed),
+      grip: !!(gp.buttons[1] && gp.buttons[1].pressed),
+      offTrig: !!(og && og.buttons[0] && og.buttons[0].pressed),
+    };
+    this.btnWas = this.btnWas || {};
+    if (pressed.a && !this.btnWas.a) this.action('nextWeapon');
+    if (pressed.grip && !this.btnWas.grip) this.action('reload');
+    if (pressed.offTrig && !this.btnWas.offTrig) this.action('grenade');
+    this.btnWas = pressed;
+    // Recarga física: golpear el blaster con la otra mano
+    if (this.offCtrl) {
+      const d = this.offCtrl.getWorldPosition(new THREE.Vector3()).distanceTo(this.blasterHolder.getWorldPosition(new THREE.Vector3()));
+      if (d < 0.13 && !this.clapWas) this.action('reload');
+      this.clapWas = d < 0.2 ? (this.clapWas || d < 0.13) : false;
+    }
+    const bBtn = !!(gp.buttons[5] && gp.buttons[5].pressed);
+    if (!this.allowCalibration && bBtn && !this.bWas) this.action('special');
     if (this.allowCalibration) {
-      const b = !!(gp.buttons[5] && gp.buttons[5].pressed);
+      const b = bBtn;
       if (b && !this.bWas) this.calibrationPoint();
-      this.bWas = b;
       const ax = gp.axes[3] || 0;
       if (Math.abs(ax) > 0.6) {
         this.settings.aimPitch = Math.max(-45, Math.min(45, this.settings.aimPitch - Math.sign(ax) * dt * 20));
@@ -539,6 +595,12 @@ export class Engine {
         this.saveSettings();
       }
     }
+    this.bWas = bBtn;
+  }
+
+  // Acciones semánticas: weapon1..3, nextWeapon, reload, grenade, special
+  action(name) {
+    this.onAction?.(name);
   }
 
   sendPose() {

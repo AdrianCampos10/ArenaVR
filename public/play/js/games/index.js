@@ -4,5 +4,7 @@ import paint from './paint.js';
 import robots from './robots.js';
 import duel from './duel.js';
 import gallery from './gallery.js';
+import bastion from './bastion.js';
+import nova from './nova.js';
 
-export const GAMES = { lobby, burbujas: bubbles, pintura: paint, robots, duelo: duel, feria: gallery };
+export const GAMES = { lobby, burbujas: bubbles, pintura: paint, robots, duelo: duel, feria: gallery, bastion, nova };

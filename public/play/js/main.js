@@ -74,7 +74,7 @@ function setGame(id, initData) {
   const def = GAMES[id] || GAMES.lobby;
   engine.setStyle(def.style);
   audio.setMusic(def.music);
-  const inst = def.create({ engine, arena: engine.arena, fx: engine.fx, audio, meId: isTV ? null : headsetId, colors });
+  const inst = def.create({ engine, arena: engine.arena, fx: engine.fx, audio, net, meId: isTV ? null : headsetId, colors });
   engine.targets = inst.targets || [];
   current = { id: def.id, def, inst };
   results = null;
@@ -208,7 +208,7 @@ function onFx(f) {
     stats.shotsBy[f.by] = (stats.shotsBy[f.by] || 0) + 1;
     if (f.by === headsetId) return;
     const c = colors[f.c % colors.length] || '#fff';
-    engine.fx.tracer(f.o, f.e, current.id === 'burbujas' ? '#bff6ff' : current.id === 'robots' ? '#3ef3ff' : current.id === 'feria' ? '#ffcf6b' : c, 0.008, 0.15);
+    engine.fx.tracer(f.o, f.e, current.id === 'burbujas' ? '#bff6ff' : current.id === 'robots' ? '#3ef3ff' : current.id === 'feria' ? '#ffcf6b' : current.id === 'bastion' ? '#ffb547' : c, 0.008, 0.15);
     if (current.id === 'duelo' && !isTV) audio.play('laser');
     return;
   }
@@ -302,7 +302,7 @@ function drawResults(s) {
     }
     f.ranking.slice(0, 4).forEach((r, i) => {
       const isMe = r.id === headsetId;
-      const col = current.id === 'pintura' || (current.id === 'duelo' && f.teamScores) ? colors[r.team] : '#ffffff';
+      const col = current.id === 'pintura' || f.teamScores ? colors[r.team] : '#ffffff';
       roundRect(c, 120, y - 34, w - 240, 68, 20, isMe ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.06)');
       text(c, `${i + 1}. ${r.name}${r.bot ? ' (bot)' : ''}`, 150, y, 42, col, 'left', 700);
       text(c, `${r.acc}% puntería`, w * 0.6, y, 28, '#aab', 'center', 600);
@@ -321,6 +321,10 @@ const net = new Net(
     if (ok && !isTV) net.send({ type: 'hello', name: headsetId, battery: null });
   }
 );
+
+engine.onAction = (a) => {
+  if (!paused) current.inst?.onAction?.(a);
+};
 
 engine.onFrame = (dt, t) => {
   current.inst?.update?.(dt, t);

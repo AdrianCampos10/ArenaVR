@@ -10,6 +10,7 @@ const PRESETS = [
   { name: 'Peques 15 min', items: [['burbujas', 7], ['pintura', 7]] },
   { name: 'Familia 20 min', items: [['pintura', 8], ['feria', 10]] },
   { name: 'Adultos 25 min', items: [['feria', 6], ['robots', 9], ['duelo', 9]] },
+  { name: 'Táctico 25 min', items: [['bastion', 12], ['nova', 12]] },
   { name: 'Todo 30 min', items: [['pintura', 7], ['feria', 6], ['robots', 8], ['duelo', 6]] },
 ];
 
@@ -315,6 +316,8 @@ $('#newSession').onsubmit = async (e) => {
       players: headsetIds.length,
       names: Object.fromEntries(headsetIds.filter((id) => playerNames[id]).map((id) => [id, playerNames[id]])),
       bots: f.get('bots'),
+      theme: f.get('theme'),
+      mode: f.get('mode'),
       playlist,
       price: f.get('price'),
       paid: Boolean(f.get('paymentMethod')),

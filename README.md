@@ -2,7 +2,7 @@
 
 Sistema completo para montar una **arena de realidad mixta** de unos **2.5 × 5 m** donde de 1 a 4 personas comparten el mismo espacio físico y juegan juntas con **blasters impresos en 3D** montados en los controles del Quest.
 
-- **5 juegos originales**, de niños a adultos, que corren en el navegador del Quest (WebXR). No hace falta tienda, Unity ni licencias.
+- **7 juegos originales**, de niños a adultos, que corren en el navegador del Quest (WebXR). No hace falta tienda, Unity ni licencias.
 - **Servidor de control** que lleva el tiempo, lanza los juegos, resuelve los disparos y corta la sesión al terminar el tiempo pagado.
 - **Panel del operador**: fila de clientes, paquetes, cobro, reportes y ranking.
 - **Pantalla de TV** para el público, con el juego en vivo, el marcador y el ranking del día.
@@ -16,9 +16,21 @@ Sistema completo para montar una **arena de realidad mixta** de unos **2.5 × 5 
 | **Guerra de Pintura** | 6+ | 2 equipos (o tú contra Gotín) | Las paredes se llenan de azulejos y hay que pintarlos de tu color. Los globos pintan áreas grandes. **Gotín**, un duende gris, va limpiando la pintura: si le das, explota en tu color. |
 | **Feria de Tiro** | 8+ | Individual | Galería de tiro espacial: aliens que suben en rieles por las paredes. Si le das a un astronauta, pierdes puntos. Los aciertos seguidos dan combo (x2, x3, x4) y el platillo dorado vale 50. |
 | **Invasión Robótica** | 10+ | Cooperativo | Drones salen de portales en las paredes y van por el **Núcleo de energía** que flota en el centro. Hay oleadas y jefe cada 5. Los artilleros disparan orbes que puedes derribar o esquivar. |
+| **Operación Bastión** | 12+ | Cooperativo táctico | Defienden un búnker virtual; los enemigos se asoman por las ventanas y disparan balas que puedes esquivar. Hay tres armas con cargador (rifle, escopeta y precisión): recargas **golpeando el blaster con la otra mano**. Granadas con el gatillo izquierdo, dron de apoyo con racha de 5, bombas que hay que desactivar acercando la mano y aliados a los que no hay que disparar. |
+| **Escudo Nova** | 13+ | PvP por equipos (2 vs 2, con bots si faltan) | Arena sci‑fi con escudo que se recarga más vida. El plasma rompe escudos y la carabina daña la vida; la Lanza de Fusión aparece en el centro. Modos: **Eliminación**, **Rey de la Colina** y **Captura la Bandera** (las bases están en los extremos de la arena: hay que caminar). |
 | **Duelo de Luz** | 13+ | Todos contra todos / 2 vs 2 | Laser tag en el mismo espacio: blaster en la derecha y escudo de energía en la izquierda (grip). La cabeza vale 2 puntos. Hay potenciadores (ráfaga, triple, escudo) que tomas caminando hacia ellos. Si juega una sola persona, compite contra bots holográficos. |
 
 Todos tienen intro con instrucciones y cuenta regresiva, música y efectos sintetizados, vibración en el control, resultados con ranking y puntería, y guardan el puntaje en el ranking del día.
+
+### Apariencia: robots, humanos o mixto (Bastión y Nova)
+El operador la elige en cada sesión:
+- **Robots:** todos (jugadores, enemigos y aliados) son robots. Ideal para familias y cumpleaños.
+- **Humanos:** soldados de un "simulacro de entrenamiento" con chalecos de sensores. Al recibir un impacto se *desactivan* (sin sangre ni violencia gráfica).
+- **Mixto:** mezcla humanos y robots en los dos bandos. La armadura es neutra y solo el **brazalete** (y la luz del visor en Bastión: verde = aliado, rojo = enemigo) dice de qué lado está cada quien. El fuego amigo está activo y quita puntos: hay que fijarse antes de disparar.
+
+Estos dos juegos dibujan un mundo virtual completo aunque el visor esté en realidad mixta (si no, las paredes virtuales taparían a las personas reales). A tus compañeros los ves como avatares en su posición real, y si alguien se acerca a menos de 55 cm el control vibra y aparece un aviso.
+
+**Controles:** gatillo = disparar · A = cambiar arma · golpe con la otra mano o grip = recargar · gatillo izquierdo = granada · B = dron de apoyo. En escritorio: 1/2/3 o E, R, G y Q.
 
 > ⚠️ **Edad mínima del hardware:** la edad de la tabla se refiere al contenido del juego. Meta indica que sus visores Quest son para **10 años o más** (de 10 a 12, con cuenta administrada por los padres). Revisa la política vigente de Meta y las leyes locales antes de dejar que menores usen los visores en tu negocio.
 
@@ -97,7 +109,7 @@ La consola muestra las direcciones:
 ## Pruebas
 
 ```bash
-npm test                         # simula los 5 juegos con bots + flujo completo del servidor
+npm test                         # simula los 7 juegos con bots, apariencias/modos y el flujo del servidor
 node tools/xr-test.js            # WebXR real con emulador de Quest 3 (IWER): calibración, disparo, red
 node tools/visual-test.js robots 2   # partida en navegador con capturas (intro, juego, TV, resultados)
 npm run sim -- 4                 # 4 visores simulados para probar el panel
