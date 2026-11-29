@@ -26,7 +26,7 @@ const autoAim = () => {
     const e = a.engine;
     if (!s || s.ph !== 'play') return (e.triggerHeld = false);
     const cam = e.camera.position;
-    let targets = s.ents.filter((x) => x.k !== 'pw').map((x) => x.p);
+    let targets = s.ents.filter((x) => x.k !== 'pw' && x.s !== 'friend' && !(x.a < 0.3)).map((x) => x.p);
     if (s.g === 'pintura') {
       const tiles = a.current.inst && a.current.inst.__tiles;
     }

@@ -8,9 +8,9 @@ let lastHeadsetIds = '';
 const playerNames = {};
 const PRESETS = [
   { name: 'Peques 15 min', items: [['burbujas', 7], ['pintura', 7]] },
-  { name: 'Familia 20 min', items: [['pintura', 8], ['robots', 10]] },
-  { name: 'Adultos 25 min', items: [['robots', 10], ['duelo', 12]] },
-  { name: 'Todo 30 min', items: [['burbujas', 5], ['pintura', 7], ['robots', 8], ['duelo', 7]] },
+  { name: 'Familia 20 min', items: [['pintura', 8], ['feria', 10]] },
+  { name: 'Adultos 25 min', items: [['feria', 6], ['robots', 9], ['duelo', 9]] },
+  { name: 'Todo 30 min', items: [['pintura', 7], ['feria', 6], ['robots', 8], ['duelo', 6]] },
 ];
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

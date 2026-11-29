@@ -31,6 +31,7 @@ let lobbyState = {};
 let lobbyCountdown = null;
 let myName = headsetId;
 let placedDesktop = false;
+let teamMode = 'coop';
 
 const engine = new Engine({
   audio,
@@ -119,6 +120,7 @@ function onMessage(m) {
     case 'ginit':
       clearTimeout(lobbyTimer);
       colors = m.colors || colors;
+      teamMode = m.teamMode || 'coop';
       engine.setArenaSize(m.arena.w, m.arena.l);
       setGame(m.g, m.data);
       break;
@@ -206,7 +208,7 @@ function onFx(f) {
     stats.shotsBy[f.by] = (stats.shotsBy[f.by] || 0) + 1;
     if (f.by === headsetId) return;
     const c = colors[f.c % colors.length] || '#fff';
-    engine.fx.tracer(f.o, f.e, current.id === 'burbujas' ? '#bff6ff' : current.id === 'robots' ? '#3ef3ff' : c, 0.008, 0.15);
+    engine.fx.tracer(f.o, f.e, current.id === 'burbujas' ? '#bff6ff' : current.id === 'robots' ? '#3ef3ff' : current.id === 'feria' ? '#ffcf6b' : c, 0.008, 0.15);
     if (current.id === 'duelo' && !isTV) audio.play('laser');
     return;
   }
@@ -271,11 +273,13 @@ function drawIntro(s, me) {
       text(c, def.age, w / 2, 172, 38, '#fff');
     }
     (def.instructions || []).forEach((l, i) => text(c, l, w / 2, 245 + i * 58, 38, i === 3 ? '#ffb547' : '#e8f3ff', 'center', 600));
-    const teamMode = s.pl.length > 1 && new Set(s.pl.map((p) => p.t)).size > 1;
-    if (me && teamMode && (def.id === 'pintura' || (def.id === 'duelo' && s.pl.length >= 4))) {
+    const realTeams = new Set(s.pl.map((p) => p.t)).size > 1;
+    if (teamMode === 'teams' && realTeams && me) {
       text(c, `Tu equipo: ${TEAM_NAMES[me.t]}`, w / 2, h - 150, 52, colors[me.t]);
-    } else if (def.id === 'duelo') {
-      text(c, `Todos contra todos · ${s.pl.length} jugadores`, w / 2, h - 150, 44, '#ff9df5');
+    } else if (teamMode === 'teams' && def.id === 'pintura') {
+      text(c, '¡Tú contra Gotín!', w / 2, h - 150, 48, colors[0]);
+    } else if (teamMode === 'ffa') {
+      text(c, `Cada quien por su cuenta · ${s.pl.length} jugadores`, w / 2, h - 150, 44, '#ff9df5');
     } else {
       text(c, '¡Todos juntos en equipo!', w / 2, h - 150, 44, '#7dffb0');
     }

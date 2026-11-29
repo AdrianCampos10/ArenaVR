@@ -1,63 +1,127 @@
-# Arena VR: servidor de control para Meta Quest
+# Arena VR: juegos co-ubicados para Meta Quest
 
-Sistema propio para operar una arena de realidad virtual/mixta co-ubicada (pensado para unos **2.5 × 5 m**, 2 a 4 jugadores), al estilo de VEX Play o SynthesisVR:
+Sistema completo para montar una **arena de realidad mixta** de unos **2.5 × 5 m** donde de 1 a 4 personas comparten el mismo espacio físico y juegan juntas con **blasters impresos en 3D** montados en los controles del Quest.
 
-- **Panel del operador** (web, funciona en PC, tablet o celular): visores conectados y batería, fila de clientes, sesión en curso con cronómetro grande, pausar, +5 min y terminar.
-- **Sesiones con tiempo limitado**: cada sesión es una *playlist* (juego → lobby → juego…). El servidor lleva el reloj, carga cada juego en los visores, avisa antes del final y **corta la sesión** al acabar el tiempo.
-- **Cobro**: precio automático (minutos × precio/min × jugadores) o manual, método de pago y saldo pendiente al extender.
-- **Seguridad de la arena**: limita los jugadores según los m² (2.5 × 5 / 3 m² = 4 jugadores) y solo deja una sesión activa a la vez.
-- **Reportes**: ingresos del día, por cobrar y minutos jugados por juego (`GET /api/reports?from=2026-11-01&to=2026-11-30`).
-- **Cliente Unity** (`unity/`) para que tus juegos en el Quest obedezcan al servidor.
+- **5 juegos originales**, de niños a adultos, que corren en el navegador del Quest (WebXR). No hace falta tienda, Unity ni licencias.
+- **Servidor de control** que lleva el tiempo, lanza los juegos, resuelve los disparos y corta la sesión al terminar el tiempo pagado.
+- **Panel del operador**: fila de clientes, paquetes, cobro, reportes y ranking.
+- **Pantalla de TV** para el público, con el juego en vivo, el marcador y el ranking del día.
+- **Piezas 3D** paramétricas: blaster para el control y marcadores de calibración.
+
+## Los juegos
+
+| Juego | Edad (contenido) | Modo | Cómo se juega |
+|---|---|---|---|
+| **Burbujas Mágicas** | 4+ | Cooperativo | Burbujas de colores suben flotando; cada una que revientas toca una nota y entre todos arman una canción. La burbuja dorada activa el *arcoíris* (puntos dobles). Puntería asistida y estrellas en vez de "perder". |
+| **Guerra de Pintura** | 6+ | 2 equipos (o tú contra Gotín) | Las paredes se llenan de azulejos y hay que pintarlos de tu color. Los globos pintan áreas grandes. **Gotín**, un duende gris, va limpiando la pintura: si le das, explota en tu color. |
+| **Feria de Tiro** | 8+ | Individual | Galería de tiro espacial: aliens que suben en rieles por las paredes. Si le das a un astronauta, pierdes puntos. Los aciertos seguidos dan combo (x2, x3, x4) y el platillo dorado vale 50. |
+| **Invasión Robótica** | 10+ | Cooperativo | Drones salen de portales en las paredes y van por el **Núcleo de energía** que flota en el centro. Hay oleadas y jefe cada 5. Los artilleros disparan orbes que puedes derribar o esquivar. |
+| **Duelo de Luz** | 13+ | Todos contra todos / 2 vs 2 | Laser tag en el mismo espacio: blaster en la derecha y escudo de energía en la izquierda (grip). La cabeza vale 2 puntos. Hay potenciadores (ráfaga, triple, escudo) que tomas caminando hacia ellos. Si juega una sola persona, compite contra bots holográficos. |
+
+Todos tienen intro con instrucciones y cuenta regresiva, música y efectos sintetizados, vibración en el control, resultados con ranking y puntería, y guardan el puntaje en el ranking del día.
+
+> ⚠️ **Edad mínima del hardware:** la edad de la tabla se refiere al contenido del juego. Meta indica que sus visores Quest son para **10 años o más** (de 10 a 12, con cuenta administrada por los padres). Revisa la política vigente de Meta y las leyes locales antes de dejar que menores usen los visores en tu negocio.
+
+## Arquitectura
 
 ```
- [Panel web / tablet]  ──HTTP + WS──┐
-                                    ├── [PC / laptop / mini-PC: node server]  (misma WiFi)
- [Quest 1..4 con app Unity] ──WS────┘
+ [Quest 1..4: navegador → https://IP:8443/play]  ─┐
+ [TV / proyector → http://IP:8080/tv]             ├─ WebSocket ─ [PC del local: npm start]
+ [Panel del operador → http://IP:8080]           ─┘                │
+                                                     salas de juego (30 Hz), sesiones, cobro, ranking
 ```
 
-## Arrancar
+- El servidor es la fuente de verdad. Simula los objetivos, valida los disparos (rayo contra esfera, con tasa de disparo limitada) y manda el estado a 15 Hz.
+- Cada visor manda su pose (cabeza, blaster, mano izquierda) en **coordenadas de la arena**, gracias a la calibración con los marcadores del piso. Por eso todos ven los objetos en el mismo lugar físico.
+- Por defecto corre en **realidad mixta** (passthrough): ves la sala y a las personas reales. También hay modo VR completo, con un escenario distinto para cada juego.
 
-Requisitos: Node.js 18 o superior.
+## Puesta en marcha
+
+Necesitas una PC o laptop con Node.js 18 o superior y un router Wi‑Fi (de preferencia Wi‑Fi 6 y dedicado a la arena).
 
 ```bash
 npm install
-ADMIN_PIN=1234 HEADSET_KEY=mi-clave npm start
-# Panel: http://IP-DE-LA-PC:8080
+ADMIN_PIN=1234 npm start
 ```
 
-Para probar sin visores, en otra terminal ejecuta `npm run sim -- 4` (simula 4 Quest) y entra al panel.
+La consola muestra las direcciones:
 
-Prueba automática: `npm test`.
+- **Panel:** `http://IP:8080`
+- **Quest:** `https://IP:8443/play`
+- **TV:** `http://IP:8080/tv?auto=1`
+
+### En cada Quest
+1. Abre el **navegador del Quest** y entra a `https://IP-DE-LA-PC:8443/play`.
+2. El certificado es autofirmado: toca **Avanzado → Continuar**. WebXR exige HTTPS.
+3. En **Opciones del visor**, ponle un ID fijo (por ejemplo `QUEST-01`) y guarda. Aparecerá en el panel.
+4. Toca **Entrar a la arena** y acepta el permiso de realidad mixta.
+5. Para un negocio, usa **ArborXR o ManageXR** (modo kiosco) para que el cliente no pueda salir del navegador.
+
+### Calibración (una vez por visor)
+1. Imprime `hardware/marcador-1.stl` y `marcador-2.stl`.
+2. Pega el **1 en el centro exacto** de la arena y el **2 a 1 metro**, sobre el eje largo (los 5 m), con la flecha hacia el 2.
+3. En el lobby, toca el hoyito del marcador 1 con la **punta del blaster** y presiona **B**. Luego haz lo mismo en el marcador 2.
+4. El lobby muestra "Arena calibrada ✓" y los anillos de los marcadores deben coincidir con los reales. Repite si el Quest reinicia su límite (guardian).
+5. Si el disparo sale un poco arriba o abajo de donde apunta tu blaster, ajusta el ángulo con el stick (arriba/abajo) en el lobby.
+
+### Operación diaria
+1. **Nueva sesión:** cliente, visores (uno por jugador) y el nombre de cada jugador, que se ve en el juego y en el ranking.
+2. Elige un **paquete** (Peques, Familia, Adultos, Todo) o arma tu propia lista de juegos. El precio se calcula solo (minutos × precio × jugadores).
+3. **Iniciar:** los visores pasan solos de juego en juego con un minuto de lobby entre cada uno. Desde el panel puedes **pausar**, dar **+5 min** (se cobra la diferencia) o **terminar**.
+4. Al acabar el tiempo, el visor muestra los resultados y pide entregar el equipo.
+
+## Blasters impresos en 3D (`hardware/`)
+
+| Archivo | Qué es |
+|---|---|
+| `blaster.scad` | Diseño paramétrico (OpenSCAD). Estilos: `laser`, `burbujas`, `pintura`. |
+| `blaster-*.stl` | Listos para imprimir, con las medidas de ejemplo. |
+| `anillo-prueba.scad/.stl` | Solo la abrazadera, unos 10 min de impresión: para comprobar el ajuste antes de imprimir el blaster completo. |
+| `marcadores.scad`, `marcador-1/2.stl` | Marcadores de piso para la calibración. |
+
+**Importante:** el control Quest 3/3S se rastrea con LEDs infrarrojos en la **cabeza** del control (donde están los botones). El blaster se sujeta **solo al mango**, con una abrazadera en C y una cinta de velcro de 20 mm. El cañón sale por delante de los dedos, así la cabeza queda libre y el gatillo y el grip siguen funcionando normal.
+
+1. Mide el mango de tu control con un vernier y pon los valores en `mango_ancho` y `mango_fondo` en `blaster.scad`.
+2. Imprime el anillo de prueba y ajusta `holgura` hasta que entre firme sin forzar.
+3. Exporta el STL: `openscad -o mi-blaster.stl -D 'estilo="laser"' hardware/blaster.scad`.
+4. Configuración sugerida: PETG o PLA, capa de 0.2 mm, 3 paredes, 20–25 % de relleno. Imprime **de lado**, con soportes.
+5. Lija las aristas. Usa siempre la correa de muñeca del control.
+
+## Seguridad en un espacio compartido
+- Máximo 4 jugadores en 2.5 × 5 m (el panel no deja meter más).
+- Al acercarse al borde aparecen paredes virtuales, y si alguien sale de la arena ve un aviso.
+- Si otra persona está a menos de 55 cm, el control vibra; en VR completo también aparece un aviso.
+- Los bots son hologramas: nunca se paran cerca de una persona real y, si los acorralas, se teletransportan.
+- En Duelo de Luz las instrucciones piden caminar, no correr. Quita muebles, usa piso antideslizante y supervisa siempre a los niños.
+
+## Pruebas
+
+```bash
+npm test                         # simula los 5 juegos con bots + flujo completo del servidor
+node tools/xr-test.js            # WebXR real con emulador de Quest 3 (IWER): calibración, disparo, red
+node tools/visual-test.js robots 2   # partida en navegador con capturas (intro, juego, TV, resultados)
+npm run sim -- 4                 # 4 visores simulados para probar el panel
+```
+
+## Ideas para monetizar
+- Precio por minuto y jugador, con paquetes por edad. El panel ya calcula y registra el cobro.
+- Fiestas de cumpleaños: los nombres de los niños salen en el juego y en la TV.
+- Ranking del día en la TV: atrae a quienes esperan y genera revancha. Puedes premiar al mejor del día o del mes.
+- Torneos de Duelo de Luz por equipos.
+
+## Limitaciones actuales
+- Probado en Chromium con el emulador oficial de Meta (IWER), **no en un Quest físico**. La primera prueba real debe revisar el rendimiento (FPS), el ajuste del blaster y la precisión de la calibración.
+- El certificado HTTPS es autofirmado. Para quitar el aviso del navegador puedes usar un dominio propio con un certificado real.
+- Los datos se guardan en un archivo JSON (`data/`), suficiente para un local con una arena.
+
+## Variables de entorno
 
 | Variable | Uso |
 |---|---|
-| `PORT` | Puerto (por defecto 8080) |
-| `ADMIN_PIN` | PIN del panel y la API (recomendado) |
-| `HEADSET_KEY` | Clave que deben enviar los visores |
-| `DATA_FILE` | Ruta de la base de datos JSON (por defecto `data/db.json`) |
+| `PORT` / `HTTPS_PORT` | Puertos (8080 / 8443) |
+| `ADMIN_PIN` | PIN del panel y de la API (recomendado) |
+| `HEADSET_KEY` | Clave para los visores (se agrega como `?key=` a la URL del juego) |
+| `DATA_FILE` | Ruta de la base de datos (por defecto `data/db.json`) |
+| `NO_HTTPS` | Desactiva HTTPS (solo para pruebas) |
 
-## Lado del Quest (Unity)
-
-1. Crea un proyecto en Unity 6 o 2022.3 con el **Meta XR SDK** e importa `unity/ArenaClient.cs` y `unity/ArenaHud.cs`.
-2. Crea una escena `Lobby` (la primera en Build Settings) con un GameObject que tenga `ArenaClient` y pon la IP del servidor.
-3. Crea cada juego como una escena. Su nombre debe coincidir con el campo **"Escena Unity"** del catálogo en el panel.
-4. Para que todos compartan el mismo espacio físico, usa los Building Blocks de Meta **Colocation Discovery + Shared Spatial Anchors** (o *Space Sharing*) y una capa de red para el gameplay (Photon Fusion, Netcode for GameObjects o Normcore).
-5. Instala el APK en todos los visores. Con ArborXR o ManageXR puedes ponerlos en **modo kiosco** para que el cliente no pueda salir de la app.
-
-Protocolo (JSON por WebSocket `ws://IP:8080/ws/headset?id=QUEST-01&key=...`):
-
-- **Del servidor al visor:** `idle`, `assign`, `launch {scene, seconds}`, `lobby {seconds}`, `time {remaining, segRemaining}`, `warn {message}`, `pause`, `resume`, `end`, `identify`.
-- **Del visor al servidor:** `hello {name, battery}`, `status {battery, scene}`.
-
-## Juegos: lo importante para monetizar
-
-- **Juegos de la tienda de Meta** (Spatial Ops, Demeo, etc.): su licencia es de **uso personal**. Cobrar por jugarlos requiere una licencia comercial (por ejemplo, a través de SynthesisVR/SpringboardVR o un acuerdo directo con el estudio). Además, este servidor no puede controlarlos por dentro: solo puede cronometrar.
-- **Juegos propios** (Unity + `ArenaClient`): control total del tiempo y sin pagar licencias. Es el camino recomendado para un negocio propio.
-- **Juegos de terceros con licencia LBE**: algunos estudios venden licencias para arenas. Pregunta si su build acepta un comando externo de inicio/fin, o envuélvelo con este sistema.
-
-## Siguientes pasos sugeridos
-
-- Reservas en línea y pagos (Stripe o Mercado Pago) con un enlace o QR.
-- Pantalla para el público (TV con cronómetro y fila de espera).
-- Juego base de laser tag en realidad mixta con colocalización, como primer título propio.
-- Varias arenas y usuarios operadores con permisos.
+El cliente Unity original (`unity/ArenaClient.cs`) sigue funcionando para juegos nativos que se quieran agregar al catálogo.
